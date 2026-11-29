@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\abogi-discord.ps1 -Install   # start now and at every sign-in
 #   powershell -ExecutionPolicy Bypass -File scripts\abogi-discord.ps1 -Remove    # stop and forget
 #   powershell -ExecutionPolicy Bypass -File scripts\abogi-discord.ps1            # run here, in this window
-# It restarts the bot 30 seconds after it stops, and logs to %LOCALAPPDATA%\abogi\discord.log.
+# It restarts the bot 30 seconds after it stops; the task restarts this loop within 5 minutes. It logs to %LOCALAPPDATA%\abogi\discord.log.
 param([switch]$Install, [switch]$Remove)
 
 $task = 'Abogi Discord'
@@ -17,12 +17,16 @@ if ($Remove) {
 if ($Install) {
     $run = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $run
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    $atLogOn = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    # Every 5 minutes as well, so the task comes back if this loop itself is closed
+    # (a Windows update did that once). While the loop runs, IgnoreNew skips these.
+    $every5 = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+    $trigger = @($atLogOn, $every5)
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
     Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
     Start-ScheduledTask -TaskName $task
-    "Installed and started the '$task' task. It starts again at every sign-in."
+    "Installed and started the '$task' task. It starts again at every sign-in, and within 5 minutes if it stops."
     return
 }
 

@@ -27,6 +27,7 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - [Following one very long session](issues/05-following-one-very-long-session.md): file size is no obstacle, but the digest misses the owner's last request about 93% of the time on a goal-driven session and cannot tell "asked a question" from "finished".
 - [Where unasked work runs](issues/06-where-unasked-work-runs.md): on the home machine (the always-on PC), in one process; the laptop's projects are reached through their Discord channels; the cloud holds only a timer that notices when that process has stopped. No Foundry Routines for polling, no rented host.
 - [What the notebook holds](issues/07-what-the-notebook-holds.md): people and projects only, kept beside the Profile and looked up by name; Abogi drafts project entries from the project folders for the owner to confirm. What is owed lives in Notion as tasks, which Abogi reads and may add with approval.
+- [What Notion lets Abogi read and add](issues/16-what-notion-lets-abogi-read-and-add.md): the REST API reads, filters and adds tasks with a token the owner shares only the task database with; Notion's hosted MCP server needs a browser sign-in at least every 180 days below the Business plan.
 
 ## Not yet specified
 

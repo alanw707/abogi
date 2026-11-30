@@ -1,0 +1,43 @@
+# Map: Abogi phase 2
+
+Label: wayfinder:map
+
+## Destination
+
+A ranked list of slices that turn Abogi from a working base into the owner's daily assistant, with the first slice clear enough to hand to `/to-spec`. The map covers the owner's own business, client projects, the YouTube channel, personal admin and learning.
+
+## Notes
+
+- **Read first**: [README.md](../../README.md), [GLOSSARY.md](../../GLOSSARY.md), [docs/adr/](../../docs/adr/), [gaps.md](gaps.md). The owner's own day (projects, channels, machines) is in `owner-day.md` beside this file; it is git-ignored because this repository is public.
+- **No owner data in tickets or this map.** Name kinds of thing ("a client site", "the project hub"), never the owner's clients, channels or ids.
+- **Skills**: grilling and domain-modeling for every grilling ticket; research for research tickets.
+- **Research findings** go in `research/NN-<slug>.md` on the current branch, not on a throwaway branch: the Discord bot runs from this working copy, so switching branches here would change what is running.
+- **Limits**: one owner; about 50 US dollars a month on Azure as a ceiling; no moving money; no systems an employer owns; approvals stay enforced in code ([ADR 0004](../../docs/adr/0004-approvals-enforced-in-code.md)).
+- **Standing choices**: Hermes (the owner's other agent) stays and Abogi reads its output. The owner expects this to improve step by step, not arrive in one build.
+- **Main finding so far**: the owner's day runs through a Discord hub, Zoom, analytics for client sites, and coding sessions in Claude and Codex. Abogi's connectors (mail, calendar, GitHub) reach none of the last three, and it reads the hub only when asked.
+
+## Decisions so far
+
+<!-- one line per resolved ticket: gist, then the link -->
+
+- [What Hermes posts in the hub](issues/01-what-hermes-posts-in-the-hub.md): one bot posts a daily morning brief (with calendar and markets), a nightly analytics summary per site and its own health checks; nothing joins the analytics or says which site needs attention, and the daily recap stopped in September.
+- [What Zoom lets Abogi read](issues/02-what-zoom-lets-abogi-read.md): for calls the owner hosts on a paid plan, the AI summary, transcript and participants are readable if switched on before the call; for calls the owner only attends there is no API route.
+- [Scheduled runs on Foundry](issues/03-scheduled-runs-on-foundry.md): Routines exist, but the idle timeout decides the cost: about 45 to 72 dollars a month at the default, 11 to 18 with a 2-minute timeout; Azure timers are nearly free but only replace the trigger.
+- [Starting and steering coding sessions](issues/04-starting-and-steering-coding-sessions.md): an outside program can start, resume and read sessions it owns in both Claude and Codex on the subscription login; reaching a session live in a desktop app is not supported, and Windows and WSL keep separate stores.
+- [Following one very long session](issues/05-following-one-very-long-session.md): file size is no obstacle, but the digest misses the owner's last request about 93% of the time on a goal-driven session and cannot tell "asked a question" from "finished".
+- [Where unasked work runs](issues/06-where-unasked-work-runs.md): on the home machine (the always-on PC), in one process, which also reads the laptop's coding sessions over a private network; the cloud holds only a timer that notices when that process has stopped. No Foundry Routines for polling, no rented host.
+
+## Not yet specified
+
+- **Hands without an API**: driving a browser or the desktop. Wait for "Starting and steering coding sessions" and "The mix-set handoff" to show whether anything still needs it.
+- **More reach**: tools beyond the hub, Zoom and coding sessions (analytics read directly, social drafts, lead sources, personal admin). Wait for "What Hermes posts in the hub": much of this may already arrive in Discord.
+- **Evaluations**: the cases per skill and how they choose models. "Steps that run without approval" will say what they must prove.
+- **The owner's documents**: search over them (Foundry IQ in the original plan).
+- **Abogi's own coding skill**: clone, test and open a pull request itself, in place of handing issues to Copilot.
+- **The tray**: it has no task that restarts it. "Where unasked work runs" made it a channel only, so a stopped tray loses voice, not alerts; whether that matters depends on "One place to work from".
+
+## Out of scope
+
+- Moving money or trading.
+- Any system an employer owns.
+- Replacing Hermes.

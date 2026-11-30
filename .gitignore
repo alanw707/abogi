@@ -17,3 +17,4 @@ build/
 # Owner data never belongs in the repo
 profile/
 history/
+owner-day.md

@@ -29,7 +29,7 @@ Written 2026-11-29. All eight build steps in [README.md](../../README.md) are do
 3. Research reports on Discord.
 4. Quiet hours (for example `ABOGI_QUIET_HOURS=22:00-07:00`), in `src/abogi/channels/proactive.py`.
 
-Open decision: how the tray and Discord share alerts.
+Decided in "What Abogi reads from the hub": Discord always, and the tray as well when the owner is at the PC. The options were:
 
 - **Away-aware**: Discord only when the tray is not running or the owner is idle (suggested).
 - **Both always**: every alert on both.

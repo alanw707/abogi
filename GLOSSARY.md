@@ -44,6 +44,10 @@ _Avoid_: Plugin, integration, tool
 A way the chief of staff and the owner reach each other: the desktop voice client, or a remote messaging connector.
 _Avoid_: Client, front end, interface
 
+**Hub**:
+The owner's Discord server, where projects are run and other agents post.
+_Avoid_: Server, workspace, guild
+
 **Home machine**:
 The owner's machine that stays on and runs the work the chief of staff starts unasked.
 _Avoid_: Server, host, always-on PC

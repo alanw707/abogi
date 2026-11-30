@@ -18,6 +18,14 @@ _Avoid_: Memory, settings, persona
 The searchable record of past conversations and actions taken for the owner.
 _Avoid_: Memory, logs
 
+**Notebook**:
+The owner-readable, owner-editable record of the people and projects the chief of staff keeps track of for the owner, kept outside the repository.
+_Avoid_: Memory, knowledge base, CRM
+
+**Task**:
+Something still owed, by the owner or to the owner, kept in the owner's own task list rather than in the notebook.
+_Avoid_: Open loop, to-do, follow-up
+
 ### Structure
 
 **Core**:
@@ -35,6 +43,14 @@ _Avoid_: Plugin, integration, tool
 **Channel**:
 A way the chief of staff and the owner reach each other: the desktop voice client, or a remote messaging connector.
 _Avoid_: Client, front end, interface
+
+**Hub**:
+The owner's Discord server, where projects are run and other agents post.
+_Avoid_: Server, workspace, guild
+
+**Home machine**:
+The owner's machine that stays on and runs the work the chief of staff starts unasked.
+_Avoid_: Server, host, always-on PC
 
 ### Behaviour
 

@@ -38,7 +38,7 @@ Open decision: how the tray and Discord share alerts.
 ## Wider gaps toward a full personal assistant
 
 - **Reach**: Abogi connects to Gmail, Google Calendar, GitHub, Discord and the web. Every other tool the owner uses daily is out of reach.
-- **Memory**: a short profile and a history of approved steps. Nothing about people, projects, commitments or open loops.
+- **Memory**: a short profile and a history of approved steps. Nothing about people, projects, or tasks owed by or to the owner.
 - **Initiative**: it acts unasked only at briefing times and for two alert types, and only while the PC runs.
 - **Hands**: it can act only through an API. No browser or desktop control; it reads coding sessions but cannot start or steer one.
 - **Trust**: every outward step waits for "Abogi, approve" ([ADR 0004](../../docs/adr/0004-approvals-enforced-in-code.md)). There is no class of step it may run alone, and no evaluations to justify one.

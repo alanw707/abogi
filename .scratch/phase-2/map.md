@@ -25,7 +25,8 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - [Scheduled runs on Foundry](issues/03-scheduled-runs-on-foundry.md): Routines exist, but the idle timeout decides the cost: about 45 to 72 dollars a month at the default, 11 to 18 with a 2-minute timeout; Azure timers are nearly free but only replace the trigger.
 - [Starting and steering coding sessions](issues/04-starting-and-steering-coding-sessions.md): an outside program can start, resume and read sessions it owns in both Claude and Codex on the subscription login; reaching a session live in a desktop app is not supported, and Windows and WSL keep separate stores.
 - [Following one very long session](issues/05-following-one-very-long-session.md): file size is no obstacle, but the digest misses the owner's last request about 93% of the time on a goal-driven session and cannot tell "asked a question" from "finished".
-- [Where unasked work runs](issues/06-where-unasked-work-runs.md): on the home machine (the always-on PC), in one process, which also reads the laptop's coding sessions over a private network; the cloud holds only a timer that notices when that process has stopped. No Foundry Routines for polling, no rented host.
+- [Where unasked work runs](issues/06-where-unasked-work-runs.md): on the home machine (the always-on PC), in one process; the laptop's projects are reached through their Discord channels; the cloud holds only a timer that notices when that process has stopped. No Foundry Routines for polling, no rented host.
+- [What the notebook holds](issues/07-what-the-notebook-holds.md): people and projects only, kept beside the Profile and looked up by name; Abogi drafts project entries from the project folders for the owner to confirm. What is owed lives in Notion as tasks, which Abogi reads and may add with approval.
 
 ## Not yet specified
 

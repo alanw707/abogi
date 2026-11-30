@@ -19,12 +19,12 @@ The searchable record of past conversations and actions taken for the owner.
 _Avoid_: Memory, logs
 
 **Notebook**:
-The owner-readable, owner-editable record of the people, projects and commitments the chief of staff keeps track of for the owner, kept outside the repository.
+The owner-readable, owner-editable record of the people and projects the chief of staff keeps track of for the owner, kept outside the repository.
 _Avoid_: Memory, knowledge base, CRM
 
-**Open loop**:
-A notebook entry for something still owed, by the owner or to the owner, that has no outcome yet.
-_Avoid_: Task, to-do, follow-up
+**Task**:
+Something still owed, by the owner or to the owner, kept in the owner's own task list rather than in the notebook.
+_Avoid_: Open loop, to-do, follow-up
 
 ### Structure
 

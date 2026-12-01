@@ -78,6 +78,10 @@ _Avoid_: Notification, ping
 Work the chief of staff starts unasked that stays inside the sandbox until the owner approves an outward step.
 _Avoid_: Background task, autonomous work
 
+**Errand**:
+A job the owner hands over that the chief of staff carries out on its own, returning only for input or for approval of an outward step.
+_Avoid_: Background task, agent run, job
+
 **Quiet hours**:
 The period in which alerts are held and delivered at the next briefing.
 _Avoid_: Do not disturb, mute

@@ -29,10 +29,12 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - [What the notebook holds](issues/07-what-the-notebook-holds.md): people and projects only, kept beside the Profile and looked up by name; Abogi drafts project entries from the project folders for the owner to confirm. What is owed lives in Notion as tasks, which Abogi reads and may add with approval.
 - [What Notion lets Abogi read and add](issues/16-what-notion-lets-abogi-read-and-add.md): the REST API reads, filters and adds tasks with a token the owner shares only the task database with; Notion's hosted MCP server needs a browser sign-in at least every 180 days below the Business plan.
 - [What Abogi reads from the hub](issues/08-what-abogi-reads-from-the-hub.md): the briefings group only; a 07:00 briefing that adds what Hermes's brief lacks, alerts when a site's numbers drop or an expected post is late, all in Abogi's own channel and spoken by the tray when the owner is at the PC; quiet hours 22:00 to 07:00.
+- [Starting work on a project by name](issues/10-starting-work-on-a-project-by-name.md): Abogi reports where the project stands and, given a clear resume point, starts an errand: a session it owns on the home machine, on its own branch in a separate working copy, returning only for input or approval; projects on the laptop get an approved message to Hermes.
 
 ## Not yet specified
 
-- **Hands without an API**: driving a browser or the desktop. Wait for "Starting and steering coding sessions" and "The mix-set handoff" to show whether anything still needs it.
+- **Hands without an API**: driving a browser or the desktop. "Starting work on a project by name" did not need it: Abogi says where to go and opens nothing. Wait for "The mix-set handoff" to show whether anything still does.
+- **Errands beyond code**: an errand is so far a coding session or a message to Hermes. Whether research, a client report or a call follow-up is also an errand, with the same list and limits, is not yet clear.
 - **More reach**: tools beyond the hub, Zoom and coding sessions (analytics read directly, social drafts, lead sources, personal admin). The hub's loose channels (inbox alerts, leads, drafts) were never sampled: reading them may show some of this already arrives in Discord.
 - **Reports to clients**: sending a client a report on their site's analytics. An outward step with its own shape (which client, how often, what they see); "What Abogi reads from the hub" covers only the owner knowing.
 - **Evaluations**: the cases per skill and how they choose models. "Steps that run without approval" will say what they must prove.

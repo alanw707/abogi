@@ -14,7 +14,7 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - **Research findings** go in `research/NN-<slug>.md` on the current branch, not on a throwaway branch: the Discord bot runs from this working copy, so switching branches here would change what is running.
 - **Limits**: one owner; about 50 US dollars a month on Azure as a ceiling; no moving money; no systems an employer owns; approvals stay enforced in code ([ADR 0004](../../docs/adr/0004-approvals-enforced-in-code.md)).
 - **Standing choices**: Hermes (the owner's other agent) stays and Abogi reads its output. The owner expects this to improve step by step, not arrive in one build.
-- **Main finding so far**: the owner's day runs through a Discord hub, Zoom, analytics for client sites, and coding sessions in Claude and Codex. Abogi's connectors (mail, calendar, GitHub) reach none of the last three, and it reads the hub only when asked.
+- **Main finding so far**: the owner's day runs through a Discord hub, analytics for client sites, and coding sessions in Claude and Codex. Abogi's connectors (mail, calendar, GitHub) reach neither of the last two, and it reads the hub only when asked. (Zoom was listed here at first; that was a voice-input mix-up, see "Out of scope".)
 
 ## Decisions so far
 
@@ -35,7 +35,8 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 
 - **Hands without an API**: driving a browser or the desktop. "Starting work on a project by name" did not need it: Abogi says where to go and opens nothing. Wait for "The mix-set handoff" to show whether anything still does.
 - **Errands beyond code**: an errand is so far a coding session or a message to Hermes. Whether research, a client report or a call follow-up is also an errand, with the same list and limits, is not yet clear.
-- **More reach**: tools beyond the hub, Zoom and coding sessions (analytics read directly, social drafts, lead sources, personal admin). The hub's loose channels (inbox alerts, leads, drafts) were never sampled: reading them may show some of this already arrives in Discord.
+- **Phone calls for the owner**: Abogi placing a phone call itself, for example to book a table. The owner raised it as a "maybe" when "After a Zoom call" was closed. Not yet clear: which errands it covers, what the other side is told about who is calling, how one approval covers a whole spoken conversation, and what a call costs against the Azure ceiling.
+- **More reach**: tools beyond the hub and coding sessions (analytics read directly, social drafts, lead sources, personal admin). The hub's loose channels (inbox alerts, leads, drafts) were never sampled: reading them may show some of this already arrives in Discord.
 - **Reports to clients**: sending a client a report on their site's analytics. An outward step with its own shape (which client, how often, what they see); "What Abogi reads from the hub" covers only the owner knowing.
 - **Evaluations**: the cases per skill and how they choose models. "Steps that run without approval" will say what they must prove.
 - **The owner's documents**: search over them (Foundry IQ in the original plan).
@@ -47,3 +48,4 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - Moving money or trading.
 - Any system an employer owns.
 - Replacing Hermes.
+- [After a Zoom call](issues/09-after-a-zoom-call.md): notes, tasks and a drafted follow-up after a call. The owner has no Zoom account and no plan to have calls followed up for now.

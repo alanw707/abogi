@@ -82,6 +82,10 @@ _Avoid_: Background task, autonomous work
 A job the owner hands over that the chief of staff carries out on its own, returning only for input or for approval of an outward step.
 _Avoid_: Background task, agent run, job
 
+**Handoff**:
+A document one errand leaves that the next errand starts from, written for a reader with no earlier context.
+_Avoid_: Brief, ticket, pipeline
+
 **Quiet hours**:
 The period in which alerts are held and delivered at the next briefing.
 _Avoid_: Do not disturb, mute

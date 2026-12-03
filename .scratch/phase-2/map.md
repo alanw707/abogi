@@ -31,6 +31,7 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - [What Abogi reads from the hub](issues/08-what-abogi-reads-from-the-hub.md): the briefings group only; a 07:00 briefing that adds what Hermes's brief lacks, alerts when a site's numbers drop or an expected post is late, all in Abogi's own channel and spoken by the tray when the owner is at the PC; quiet hours 22:00 to 07:00.
 - [Starting work on a project by name](issues/10-starting-work-on-a-project-by-name.md): Abogi reports where the project stands and, given a clear resume point, starts an errand: a session it owns on the home machine, on its own branch in a separate working copy, returning only for input or approval; projects on the laptop get an approved message to Hermes.
 - [The mix-set handoff](issues/11-the-mix-set-handoff.md): planning stays the owner's; Abogi watches for the handoff document, offers to start the next stage as a new session it owns in the receiving project's folder, and follows each release's gates and deadlines from the status files. One errand per stage, joined by a handoff.
+- [One place to work from](issues/12-one-place-to-work-from.md): Discord, in Abogi's own channel, with voice as the same conversation by speech; a pinned board shows what waits on the owner, errands, alerts and tasks due; each errand has its own thread, and an approval covers only the step read back where it is typed. No page for now.
 
 ## Not yet specified
 
@@ -42,7 +43,7 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - **Evaluations**: the cases per skill and how they choose models. "Steps that run without approval" will say what they must prove.
 - **The owner's documents**: search over them (Foundry IQ in the original plan).
 - **Abogi's own coding skill**: clone, test and open a pull request itself, in place of handing issues to Copilot.
-- **The tray**: it has no task that restarts it. "Where unasked work runs" made it a channel only, so a stopped tray loses voice, not alerts; whether that matters depends on "One place to work from".
+- **A page for seeing**: "One place to work from" set it aside. It returns if the board outgrows one Discord message, or the owner keeps asking for a view Discord cannot show. Not yet clear: where it would be hosted, how the owner signs in, and how it is reached from the phone.
 
 ## Out of scope
 

@@ -48,6 +48,10 @@ _Avoid_: Client, front end, interface
 The owner's Discord server, where projects are run and other agents post.
 _Avoid_: Server, workspace, guild
 
+**Board**:
+The one message, kept current in the chief of staff's own channel in the hub, that shows what waits on the owner and what is under way.
+_Avoid_: Dashboard, status page, pinned post
+
 **Home machine**:
 The owner's machine that stays on and runs the work the chief of staff starts unasked.
 _Avoid_: Server, host, always-on PC

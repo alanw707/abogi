@@ -22,6 +22,10 @@ _Avoid_: Memory, logs
 The owner-readable, owner-editable record of the people and projects the chief of staff keeps track of for the owner, kept outside the repository.
 _Avoid_: Memory, knowledge base, CRM
 
+**Lesson**:
+A standing rule for how to do a job, learned from the owner's correction and kept where the owner can read and remove it.
+_Avoid_: Memory, rule, feedback
+
 **Task**:
 Something still owed, by the owner or to the owner, kept in the owner's own task list rather than in the notebook.
 _Avoid_: Open loop, to-do, follow-up

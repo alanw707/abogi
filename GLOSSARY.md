@@ -75,7 +75,7 @@ The one sentence describing an outward step that the owner hears before approvin
 _Avoid_: Summary, preview
 
 **Briefing**:
-A scheduled spoken summary of what matters to the owner.
+A scheduled summary of what matters to the owner, posted in the chief of staff's own channel and spoken by the voice tray when the owner is at the PC.
 _Avoid_: Digest, report, summary
 
 **Alert**:
@@ -93,6 +93,10 @@ _Avoid_: Background task, agent run, job
 **Handoff**:
 A document one errand leaves that the next errand starts from, written for a reader with no earlier context.
 _Avoid_: Brief, ticket, pipeline
+
+**Outbox**:
+The file on the home machine where the process doing unasked work leaves each briefing and alert for the voice tray to speak.
+_Avoid_: Queue, inbox, feed
 
 **Quiet hours**:
 The period in which alerts are held and delivered at the next briefing.

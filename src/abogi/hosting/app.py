@@ -47,14 +47,19 @@ AlertsProvider = Callable[[datetime], Awaitable[list[dict[str, str]]]]
 SkillsProvider = Callable[[Any, str], list[Tool]]
 
 
+_skill_memory: list[Any] = []  # the History for skills, built once
+
+
 def default_skills_provider(client: Any, model: str) -> list[Tool]:
     """Skills built on the model client itself, such as research."""
     try:
         connectors = importlib.import_module("abogi.connectors").load_connectors()
     except (ImportError, AttributeError):
         connectors = []
-    mail = next((c for c in connectors if hasattr(c, "save_report")), None)
-    return [research_skill.ResearchSkill(client, model, mail).tool()]
+    poster = next((c.private_poster() for c in connectors if hasattr(c, "private_poster")), None)
+    if not _skill_memory:
+        _skill_memory.append(_default_memory())
+    return [research_skill.ResearchSkill(client, model, poster, _skill_memory[0]).tool()]
 
 
 async def default_alerts_provider(now: datetime) -> list[dict[str, str]]:

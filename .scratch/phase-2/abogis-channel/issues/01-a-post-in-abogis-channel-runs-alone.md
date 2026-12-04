@@ -8,13 +8,13 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A tool may carry a check on its arguments, which may be a coroutine, that says whether this call is outward. A tool without one keeps its fixed `outward` flag. A check that raises counts as outward.
-- [ ] A call whose check says "not outward" runs without being held. The core then passes its read-back and output to a `ran_alone` callback. The hosted app's callback writes them to the History, marked "ran alone".
-- [ ] The privacy check is a pure function over Discord's server, roles, channel overwrites, the owner's id and the bot's id and roles. It returns "private", or "not private" with a short reason. It follows the five rules in the spec. Any role other than the bot's own that can view the channel counts as someone else. An error fetching the data counts as not private.
-- [ ] `post_to_discord` is not outward only when its channel resolves to `ABOGI_DISCORD_CHANNEL` and the privacy check passes. The other Discord tools stay outward. Its description says that posts in Abogi's own channel run without approval.
-- [ ] `ABOGI_DISCORD_CHANNEL` and `ABOGI_DISCORD_OWNER_ID` are passed through to the hosted agent by the deploy script.
-- [ ] `recent_actions` shows which steps ran alone, and its description no longer says "after approval" only.
-- [ ] Tests: the loop with a fake tool (check passes, fails, raises); the privacy check over Discord-shaped JSON (each of the spec's cases); `post_to_discord`'s check with a fake fetch; a ran-alone entry in the History.
-- [ ] `uv run ruff check . && uv run pytest -q` pass. No owner data (ids, names) in any committed file.
+- [x] A tool may carry a check on its arguments, which may be a coroutine, that says whether this call is outward. A tool without one keeps its fixed `outward` flag. A check that raises counts as outward.
+- [x] A call whose check says "not outward" runs without being held. The core then passes its read-back and output to a `ran_alone` callback. The hosted app's callback writes them to the History, marked "ran alone".
+- [x] The privacy check is a pure function over Discord's server, roles, channel overwrites, the owner's id and the bot's id and roles. It returns "private", or "not private" with a short reason. It follows the five rules in the spec. Any role other than the bot's own that can view the channel counts as someone else. An error fetching the data counts as not private.
+- [x] `post_to_discord` is not outward only when its channel resolves to `ABOGI_DISCORD_CHANNEL` and the privacy check passes. The other Discord tools stay outward. Its description says that posts in Abogi's own channel run without approval.
+- [x] `ABOGI_DISCORD_CHANNEL` and `ABOGI_DISCORD_OWNER_ID` are passed through to the hosted agent by the deploy script.
+- [x] `recent_actions` shows which steps ran alone, and its description no longer says "after approval" only.
+- [x] Tests: the loop with a fake tool (check passes, fails, raises); the privacy check over Discord-shaped JSON (each of the spec's cases); `post_to_discord`'s check with a fake fetch; a ran-alone entry in the History.
+- [x] `uv run ruff check . && uv run pytest -q` pass. No owner data (ids, names) in any committed file.

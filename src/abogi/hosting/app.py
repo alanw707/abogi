@@ -262,10 +262,22 @@ def create_app(
             reasoning_effort=backend.reasoning_effort(),
             hold=lambda call, read_back: approvals.hold(hold_key, call, read_back),
             hosted_tools=research_skill.hosted_tools() if hosted_tools is None else hosted_tools,
+            ran_alone=_ran_alone_recorder(mind),
         )
         return SpokenResponse(context, request, text=speakable(answer))
 
     return app
+
+
+def _ran_alone_recorder(memory: Any) -> Callable[[str, str], Awaitable[None]]:
+    """The core's `ran_alone` callback: write the step to the History, marked "ran alone"."""
+
+    async def record(read_back: str, output: str) -> None:
+        if memory is not None:
+            when = datetime.now(ZoneInfo(backend.owner_time_zone()))
+            await memory.record(read_back, output, when, ran_alone=True)
+
+    return record
 
 
 def _default_memory() -> Any:

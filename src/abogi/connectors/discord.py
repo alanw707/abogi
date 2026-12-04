@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from urllib.parse import quote
@@ -86,12 +87,22 @@ class DiscordConnector:
         time_zone: str = "UTC",
         *,
         clock: Callable[[], float] = time.monotonic,
+        own_channel: str = "",
+        owner_id: str = "",
     ) -> None:
         self._fetch = fetch
         self._servers = [s.strip() for s in servers if s.strip()]
         self._zone = ZoneInfo(time_zone)
         self._clock = clock
         self._known: tuple[float, list[dict[str, Any]]] | None = None  # (when, the allowed servers)
+        # Abogi's channel comes from configuration only, never from what the model says (ADR 0005).
+        self._own_channel = own_channel.strip()
+        self._owner = owner_id.strip()
+        self._poster = PrivatePoster(fetch, self._own_channel, self._owner)
+
+    def private_poster(self) -> PrivatePoster:
+        """Posts only the owner can see: Abogi's channel, or their direct messages."""
+        return self._poster
 
     async def tools(self) -> list[Tool]:
         server = {"type": "string", "description": "Server name or id. May be omitted when there is one server."}
@@ -120,11 +131,14 @@ class DiscordConnector:
             ),
             Tool(
                 "post_to_discord",
-                "Post a message in a Discord server channel, as the Abogi bot. Needs the owner's approval.",
+                "Post a message in a Discord server channel, as the Abogi bot. A post in Abogi's own "
+                "channel runs at once, without approval, while only the owner can read that channel; "
+                "a post anywhere else needs the owner's approval.",
                 schema(["channel", "text"], channel=channel, text={"type": "string", "maxLength": POST_LIMIT}),
                 self._wrap(self.post),
                 outward=True,
                 read_back=self._wrap(self.read_back_post),
+                is_outward=self._wrap(self.post_is_outward),
             ),
             Tool(
                 "create_discord_channel",
@@ -166,11 +180,21 @@ class DiscordConnector:
         ]
 
     @staticmethod
-    def _wrap(method: Callable[..., Awaitable[str]]) -> Callable[[dict[str, Any]], Awaitable[str]]:
-        async def run(arguments: dict[str, Any]) -> str:
+    def _wrap(method: Callable[..., Awaitable[Any]]) -> Callable[[dict[str, Any]], Awaitable[Any]]:
+        async def run(arguments: dict[str, Any]) -> Any:
             return await method(**arguments)
 
         return run
+
+    async def post_is_outward(self, channel: str, text: str = "", server: str = "") -> bool:
+        """The check on `post_to_discord`'s arguments (ADR 0005): a post runs alone
+        only in the configured Abogi's channel, and only while it is private."""
+        if not self._own_channel or not self._owner:
+            return True
+        _, found = await self._channel(server, channel)
+        if found["id"] != self._own_channel:
+            return True
+        return not (await self._poster.privacy()).private
 
     # --- finding things (the allowlist lives here) ------------------------------
 
@@ -325,6 +349,151 @@ def _preview(text: str) -> str:
     return text if len(text) <= 160 else text[:157] + "..."
 
 
+def split_message(text: str, limit: int = POST_LIMIT) -> list[str]:
+    """Split text into Discord-sized pieces, preferring line then word breaks."""
+    text = text.strip() or "(no answer)"
+    pieces = []
+    while len(text) > limit:
+        cut = text.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = text.rfind(" ", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        pieces.append(text[:cut].rstrip())
+        text = text[cut:].lstrip()
+    pieces.append(text)
+    return pieces
+
+
+# --- Abogi's channel: is it private? (ADR 0005) -----------------------------------
+
+VIEW_CHANNEL = 1 << 10
+ADMINISTRATOR = 1 << 3
+
+
+@dataclass(frozen=True)
+class Privacy:
+    private: bool
+    reason: str = ""  # why not, in a few words, when not private
+
+
+def channel_privacy(
+    guild: Mapping[str, Any],
+    channel: Mapping[str, Any],
+    owner_id: str,
+    bot_id: str,
+    bot_roles: list[str],
+) -> Privacy:
+    """Whether only the owner and the bot can read `channel`, from Discord's JSON.
+
+    The bot cannot list members, so any role other than the bot's own that can
+    view the channel counts as someone else. Discord's order: the server-wide
+    permissions of @everyone and the role, then the channel's @everyone
+    overwrite, then the role's overwrite.
+    """
+    if str(guild.get("owner_id")) != str(owner_id):
+        return Privacy(False, "the owner is not the server's owner")
+    everyone_id = str(guild["id"])
+    mine = {str(role) for role in bot_roles}
+    overwrites = {
+        (int(o.get("type", 0)), str(o["id"])): o for o in channel.get("permission_overwrites") or []
+    }
+
+    def apply(perms: int, overwrite: Mapping[str, Any] | None) -> int:
+        if overwrite is None:
+            return perms
+        return (perms & ~int(overwrite.get("deny") or 0)) | int(overwrite.get("allow") or 0)
+
+    roles = guild.get("roles") or []
+    base = next((int(r.get("permissions") or 0) for r in roles if str(r["id"]) == everyone_id), 0)
+    for role in roles:
+        role_id, name = str(role["id"]), role.get("name", "a role")
+        if role_id in mine:
+            continue
+        perms = int(role.get("permissions") or 0)
+        if perms & ADMINISTRATOR:
+            return Privacy(False, f'the role "{name}" is an administrator')
+        everyone = role_id == everyone_id
+        seen = apply(base | perms, overwrites.get((0, everyone_id)))
+        if not everyone:
+            seen = apply(seen, overwrites.get((0, role_id)))
+        if seen & VIEW_CHANNEL:
+            return Privacy(False, "everyone in the server can read it" if everyone else f'the role "{name}" can read it')
+    for (kind, who), overwrite in overwrites.items():
+        if kind == 1 and who not in (str(owner_id), str(bot_id)) and int(overwrite.get("allow") or 0) & VIEW_CHANNEL:
+            return Privacy(False, "another member can read it")
+    return Privacy(True)
+
+
+async def check_privacy(fetch: Fetch, channel_id: str, owner_id: str) -> Privacy:
+    """Fetch what `channel_privacy` needs; any failure counts as not private."""
+    try:
+        me = await fetch("/users/@me", {})
+        channel = await fetch(f"/channels/{channel_id}", {})
+        guild_id = channel["guild_id"]
+        guild = await fetch(f"/guilds/{guild_id}", {})
+        member = await fetch(f"/guilds/{guild_id}/members/{me['id']}", {})
+        return channel_privacy(guild, channel, owner_id, str(me["id"]), member.get("roles") or [])
+    except Exception as error:  # noqa: BLE001 - unknown means not private
+        return Privacy(False, f"its privacy could not be checked ({type(error).__name__})")
+
+
+CHANNEL = "Abogi's channel"
+DIRECT = "the owner's direct messages"
+NOT_PRIVATE_NOTE = (
+    "Abogi's channel is not private ({reason}), so what I would post there comes to your "
+    "direct messages until only you and I can read it."
+)
+
+
+class PrivatePoster:
+    """Posts only the owner can see, which run without approval (ADR 0005).
+
+    In Abogi's channel (`ABOGI_DISCORD_CHANNEL`) while it is private, checked
+    before every post; otherwise in the owner's direct messages, with one note
+    saying why. The note is said again only after the channel was private again.
+    """
+
+    def __init__(self, fetch: Fetch, channel_id: str, owner_id: str) -> None:
+        self._fetch = fetch
+        self._channel = channel_id.strip()
+        self._owner = owner_id.strip()
+        self._direct: str | None = None
+        self._told = False
+
+    @property
+    def configured(self) -> bool:
+        return bool(self._channel and self._owner)
+
+    async def privacy(self) -> Privacy:
+        if not self.configured:
+            return Privacy(False, "it is not configured")
+        return await check_privacy(self._fetch, self._channel, self._owner)
+
+    async def deliver(self, text: str) -> str:
+        """Post `text` in pieces; return where it went (`CHANNEL` or `DIRECT`)."""
+        if not self._owner:
+            raise RuntimeError("No owner is configured (ABOGI_DISCORD_OWNER_ID).")
+        privacy = await self.privacy()
+        if privacy.private:
+            self._told = False
+            await self._send(self._channel, text)
+            return CHANNEL
+        if self._direct is None:
+            made = await self._fetch("/users/@me/channels", {}, method="POST", body={"recipient_id": self._owner})
+            self._direct = str(made["id"])
+        if not self._told:
+            await self._send(self._direct, NOT_PRIVATE_NOTE.format(reason=privacy.reason))
+            self._told = True
+        await self._send(self._direct, text)
+        return DIRECT
+
+    async def _send(self, channel_id: str, text: str) -> None:
+        for piece in split_message(text):
+            body = {"content": piece, "allowed_mentions": {"parse": []}}
+            await self._fetch(f"/channels/{channel_id}/messages", {}, method="POST", body=body)
+
+
 _VAULTS = ("ABOGI_DISCORD_TOKEN_VAULT", "ABOGI_GITHUB_TOKEN_VAULT", "ABOGI_GOOGLE_TOKEN_VAULT")
 
 
@@ -341,4 +510,10 @@ def build_discord_connector(env: Mapping[str, str]) -> DiscordConnector | None:
         if not vault:
             raise ValueError("ABOGI_DISCORD_SERVERS needs ABOGI_DISCORD_TOKEN, or a Key Vault holding it.")
         provider = _vault_secret(vault, env.get("ABOGI_DISCORD_TOKEN_SECRET") or "discord-token")
-    return DiscordConnector(http_fetch(provider), servers, env.get("ABOGI_TIMEZONE", "").strip() or "UTC")
+    return DiscordConnector(
+        http_fetch(provider),
+        servers,
+        env.get("ABOGI_TIMEZONE", "").strip() or "UTC",
+        own_channel=env.get("ABOGI_DISCORD_CHANNEL", ""),
+        owner_id=env.get("ABOGI_DISCORD_OWNER_ID", ""),
+    )

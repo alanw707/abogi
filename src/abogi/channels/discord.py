@@ -30,28 +30,15 @@ from collections.abc import Callable
 from typing import Any
 
 from abogi.channels.proactive import AlertQueue, parse_alerts
+from abogi.connectors.discord import split_message
 from abogi.skills.alerts import ALERT_CHECK
+
+__all__ = ["Relay", "split_message", "without_tag"]
 
 logger = logging.getLogger("abogi.discord")
 
 LIMIT = 2000  # Discord's message length limit
 SEEN = "\N{EYES}"  # the reaction that says "received, working on it"
-
-
-def split_message(text: str, limit: int = LIMIT) -> list[str]:
-    """Split a reply into Discord-sized pieces, preferring line then word breaks."""
-    text = text.strip() or "(no answer)"
-    pieces = []
-    while len(text) > limit:
-        cut = text.rfind("\n", 0, limit)
-        if cut < limit // 2:
-            cut = text.rfind(" ", 0, limit)
-        if cut < limit // 2:
-            cut = limit
-        pieces.append(text[:cut].rstrip())
-        text = text[cut:].lstrip()
-    pieces.append(text)
-    return pieces
 
 
 def without_tag(text: str, bot_id: int) -> str:

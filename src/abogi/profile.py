@@ -4,9 +4,10 @@
   calls after 10 AM", "Sam is my manager"). It is added to the instructions
   every turn, cached for a few minutes. The owner reads and edits it with
   `python -m abogi.profile show|add|edit`; Abogi adds to it with `remember`.
-- The **history** is a log of the outward steps Abogi ran after approval:
-  when, the read-back the owner approved, and the outcome. The core records
-  it (not the model), and `recent_actions` reads it back.
+- The **history** is a log of the outward steps Abogi ran after approval,
+  and of the steps only the owner can see that ran alone (ADR 0005, marked
+  "ran alone"): when, the read-back, and the outcome. The core records it
+  (not the model), and `recent_actions` reads it back.
 
 Both live outside the repository: as Key Vault secrets (`abogi-profile`,
 `abogi-history`) in `ABOGI_PROFILE_VAULT` (default: the Google token's
@@ -34,6 +35,7 @@ HISTORY = "abogi-history"
 CACHE_SECONDS = 300.0
 MAX_PROFILE_CHARS = 6000
 KEEP_ACTIONS = 200
+RAN_ALONE = "ran alone"  # a History entry's mark for a step run without approval
 
 
 class Store(Protocol):
@@ -122,11 +124,15 @@ class Memory:
 
     # --- history ---------------------------------------------------------------
 
-    async def record(self, read_back: str, outcome: str, when: datetime) -> None:
-        """Log one approved step. Failure is swallowed: the step already ran."""
+    async def record(self, read_back: str, outcome: str, when: datetime, *, ran_alone: bool = False) -> None:
+        """Log one step: approved, or (`ran_alone`) run without approval because
+        only the owner can see it (ADR 0005). Failure is swallowed: the step already ran."""
         try:
             entries = self._entries(await asyncio.to_thread(self._store.get, HISTORY))
-            entries.append({"at": when.isoformat(timespec="minutes"), "step": read_back, "outcome": outcome[:300]})
+            entry = {"at": when.isoformat(timespec="minutes"), "step": read_back, "outcome": outcome[:300]}
+            if ran_alone:
+                entry["how"] = RAN_ALONE
+            entries.append(entry)
             await asyncio.to_thread(self._store.set, HISTORY, json.dumps(entries[-KEEP_ACTIONS:]))
         except Exception:  # noqa: BLE001
             pass
@@ -137,8 +143,11 @@ class Memory:
         except Exception as error:  # noqa: BLE001
             return f"History is unavailable ({_why(error)})."
         if not entries:
-            return "No approved actions recorded yet."
-        return "\n".join(f"{e['at']}: {e['step']} -> {e['outcome']}" for e in entries[-max(1, limit):])
+            return "No actions recorded yet."
+        return "\n".join(
+            f"{e['at']} ({e.get('how') or 'approved'}): {e['step']} -> {e['outcome']}"
+            for e in entries[-max(1, limit):]
+        )
 
     @staticmethod
     def _entries(raw: str | None) -> list[dict[str, Any]]:
@@ -168,7 +177,8 @@ class Memory:
             ),
             Tool(
                 "recent_actions",
-                "List the outward steps you ran for the owner after approval, newest last.",
+                "List the steps you took for the owner, newest last: outward steps they approved, "
+                "and posts only they can see that ran alone, without approval. Each says which.",
                 {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50}}},
                 recent,
             ),

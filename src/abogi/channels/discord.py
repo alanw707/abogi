@@ -100,6 +100,7 @@ def run(
     unasked: Any = None,
     poster: Any = None,
     zone: ZoneInfo | None = None,
+    heartbeat: Any = None,
     client_factory: Callable[..., Any] | None = None,
 ) -> None:
     import discord
@@ -123,12 +124,22 @@ def run(
                 logger.warning("Unasked work failed: %s: %s", type(error).__name__, error)
             await asyncio.sleep(STEP_EVERY)
 
+    async def beat() -> None:
+        import time
+
+        while not client.is_closed():
+            await heartbeat.step(time.monotonic())
+            await asyncio.sleep(STEP_EVERY)
+
     @client.event
     async def on_ready() -> None:
         logger.info("Discord connected as %s; answering the owner only.", client.user)
-        if unasked is not None and not tasks:
-            task = client.loop.create_task(unasked_work())
-            tasks.add(task)
+        if tasks:
+            return  # reconnected: the loops are already running
+        if unasked is not None:
+            tasks.add(client.loop.create_task(unasked_work()))
+        if heartbeat is not None:
+            tasks.add(client.loop.create_task(beat()))
 
     @client.event
     async def on_message(message: Any) -> None:
@@ -201,9 +212,10 @@ def main() -> None:
     relay = Relay(agent, int(owner), own_channel)
     named = os.environ.get("ABOGI_TIMEZONE", "").strip()
     zone = ZoneInfo(named) if named else None  # else this machine's local time
+    heartbeat = build_heartbeat(os.environ)
     if own_channel is None:
         logger.warning("ABOGI_DISCORD_CHANNEL is not set: no briefings or alerts (answering the owner only).")
-        run(token, relay, zone=zone)
+        run(token, relay, zone=zone, heartbeat=heartbeat)
         return
 
     async def bot_token() -> str:
@@ -211,7 +223,18 @@ def main() -> None:
 
     poster = PrivatePoster(http_fetch(bot_token), channel, owner)
     unasked = build_unasked(os.environ, relay, poster, own_channel)
-    run(token, relay, unasked=unasked, poster=poster, zone=zone)
+    run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat)
+
+
+def build_heartbeat(env: Mapping[str, str]) -> Any:
+    """The heartbeat to the cloud timer, or None (said once in the log) without `ABOGI_HEARTBEAT_URL`."""
+    from abogi.channels.heartbeat import Heartbeat, http_sender
+
+    url = (env.get("ABOGI_HEARTBEAT_URL") or "").strip()
+    if not url:
+        logger.warning("ABOGI_HEARTBEAT_URL is not set: no heartbeat, so nothing notices if this bot stops.")
+        return None
+    return Heartbeat(http_sender(url))
 
 
 if __name__ == "__main__":

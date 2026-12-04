@@ -22,7 +22,8 @@ Resolved 2026-11-29 with the owner.
 - its repository;
 - its live site;
 - its client, as a link to a person entry;
-- its Notion page, if it has one.
+- its Notion page, if it has one;
+- where its handoff documents appear and which project receives them, if it hands work on (added by "The mix-set handoff").
 
 Coding sessions are not stored. Abogi finds a project's sessions by matching a session's folder against the entry's folder.
 

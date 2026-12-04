@@ -22,6 +22,10 @@ _Avoid_: Memory, logs
 The owner-readable, owner-editable record of the people and projects the chief of staff keeps track of for the owner, kept outside the repository.
 _Avoid_: Memory, knowledge base, CRM
 
+**Lesson**:
+A standing rule for how to do a job, learned from the owner's correction and kept where the owner can read and remove it.
+_Avoid_: Memory, rule, feedback
+
 **Task**:
 Something still owed, by the owner or to the owner, kept in the owner's own task list rather than in the notebook.
 _Avoid_: Open loop, to-do, follow-up
@@ -47,6 +51,10 @@ _Avoid_: Client, front end, interface
 **Hub**:
 The owner's Discord server, where projects are run and other agents post.
 _Avoid_: Server, workspace, guild
+
+**Board**:
+The one message, kept current in the chief of staff's own channel in the hub, that shows what waits on the owner and what is under way.
+_Avoid_: Dashboard, status page, pinned post
 
 **Home machine**:
 The owner's machine that stays on and runs the work the chief of staff starts unasked.
@@ -77,6 +85,14 @@ _Avoid_: Notification, ping
 **Preparation**:
 Work the chief of staff starts unasked that stays inside the sandbox until the owner approves an outward step.
 _Avoid_: Background task, autonomous work
+
+**Errand**:
+A job the owner hands over that the chief of staff carries out on its own, returning only for input or for approval of an outward step.
+_Avoid_: Background task, agent run, job
+
+**Handoff**:
+A document one errand leaves that the next errand starts from, written for a reader with no earlier context.
+_Avoid_: Brief, ticket, pipeline
 
 **Quiet hours**:
 The period in which alerts are held and delivered at the next briefing.

@@ -1,8 +1,8 @@
 # Spec: Abogi's channel
 
 Type: spec
-Status: ready-for-agent
-Label: ready-for-agent
+Status: done
+Label: done
 Slice: 1 of [Rank the slices](15-rank-the-slices.md)
 From: [06](06-where-unasked-work-runs.md), [08](08-what-abogi-reads-from-the-hub.md), [12](12-one-place-to-work-from.md), [14](14-steps-that-run-without-approval.md); [ADR 0004](../../../docs/adr/0004-approvals-enforced-in-code.md), [ADR 0005](../../../docs/adr/0005-private-steps-run-alone.md)
 

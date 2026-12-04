@@ -4,13 +4,13 @@
 
 **Blocked by:** 03 (Briefings from the bot).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The outbox is JSON lines with `id`, `at`, `kind` (`briefing` or `alert`) and `text`. It sits in the checkout's git-ignored owner-data folder by default, and `ABOGI_OUTBOX` overrides it. The bot keeps the last 200 items, rewriting through a temporary file and a rename.
-- [ ] The tray no longer reads `ABOGI_BRIEFING_TIMES` or runs the alert check.
-- [ ] A pure function takes the outbox items, the last-seen id, the time and the minutes since the PC was last used. It returns what to speak and the new last-seen id.
-- [ ] On start, everything already in the outbox is marked seen. A trimmed outbox whose last-seen id is gone does not replay old items.
-- [ ] Speaking goes through the voice session's announce, only when idle, as today. The prompts tell the agent to say the text as written, and the agent's instructions say the same.
-- [ ] The last-seen id is kept in the tray's state folder on Windows.
-- [ ] Tests: the outbox reader as a pure function (first read, PC used or not, alert whole, briefing cut to three lines, trimmed outbox); the bot's outbox writing and trimming at the bot's step seam.
-- [ ] `uv run ruff check . && uv run pytest -q` pass. No owner data in any committed file.
+- [x] The outbox is JSON lines with `id`, `at`, `kind` (`briefing` or `alert`) and `text`. It sits in the checkout's git-ignored owner-data folder by default, and `ABOGI_OUTBOX` overrides it. The bot keeps the last 200 items, rewriting through a temporary file and a rename.
+- [x] The tray no longer reads `ABOGI_BRIEFING_TIMES` or runs the alert check.
+- [x] A pure function takes the outbox items, the last-seen id, the time and the minutes since the PC was last used. It returns what to speak and the new last-seen id.
+- [x] On start, everything already in the outbox is marked seen. A trimmed outbox whose last-seen id is gone does not replay old items.
+- [x] Speaking goes through the voice session's announce, only when idle, as today. The prompts tell the agent to say the text as written, and the agent's instructions say the same.
+- [x] The last-seen id is kept in the tray's state folder on Windows.
+- [x] Tests: the outbox reader as a pure function (first read, PC used or not, alert whole, briefing cut to three lines, trimmed outbox); the bot's outbox writing and trimming at the bot's step seam.
+- [x] `uv run ruff check . && uv run pytest -q` pass. No owner data in any committed file.

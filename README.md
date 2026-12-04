@@ -78,6 +78,20 @@ To start the tray at every sign-in, run it by hand once (for the Azure sign-in c
 
 Abogi keeps a short profile of facts and preferences (added to every turn) and a history of the steps it ran after approval, or ran alone because only you could see them, as Key Vault secrets `abogi-profile` and `abogi-history` (or under `~/.config/abogi` without a vault), never in this repository. Edit the profile with `uv run --env-file .env python -m abogi.profile show|add|edit|history`. For Abogi to save "remember that..." and its history itself, the hosted agent's identity needs `Key Vault Secrets Officer` on that vault.
 
+### Notebook (projects and people)
+
+Abogi keeps a notebook of your projects (folder, machine, Discord channel, analytics channel, repository, site, client, Notion page, active or inactive) and the people you work with, as Key Vault secrets `abogi-notebook-projects` and `abogi-notebook-people` (or files, like the profile). It is not added to every turn: Abogi looks an entry up by any of its names, close spellings included, so "show me the entry for the shop" and "list my projects" work by voice or in Discord. When you tell it something ("the shop's site is now example.com"), it changes that field without asking, says the old and new value, and records it in the history as "ran alone"; deleting an entry waits for "Abogi, approve".
+
+To start it, draft one entry per folder in `~/projects` on this machine (`ABOGI_PROJECTS_DIR` moves it; git worktrees are skipped), correct the draft, and confirm it:
+
+```bash
+uv run --env-file .env python -m abogi.notebook draft     # writes history/notebook-draft.md (git-ignored)
+uv run --env-file .env python -m abogi.notebook confirm   # saves it
+uv run --env-file .env python -m abogi.notebook show|edit [projects|people]
+```
+
+The draft fills the repository from `git remote`, the Discord and `ga4-` channels by the folder's name in the server of Abogi's channel (needs `ABOGI_DISCORD_TOKEN` and `ABOGI_DISCORD_CHANNEL`), and the site from the GitHub repository's website field (when `gh` is signed in); anything else is left for you. A project untouched for 90 days, or whose channel is in an archive category, is drafted inactive. Run `draft` again later: it keeps your edits, fills only missing fields, and lists proposed status changes at the top.
+
 ### Coding sessions (read-only)
 
 Abogi can tell you what your Claude Code and Codex sessions on your computer are working on. The hosted agent cannot reach your computer, so your computer reports to it: with `ABOGI_SESSIONS=on` in `.env`, the tray saves a short digest every five minutes as the Key Vault secret `abogi-sessions`, and the agent reads it. The digest holds the 12 most recent sessions from the last two weeks: the tool, the folder name, the title, when it was last active, your last request and the last reply, each cut short, with anything shaped like a key or token removed. Abogi cannot start, steer or change a session.

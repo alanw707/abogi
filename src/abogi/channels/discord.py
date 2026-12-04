@@ -166,7 +166,19 @@ def run(
     client.run(token, log_handler=None)
 
 
-def build_unasked(env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int) -> Any:
+def build_hub(env: Mapping[str, str], fetch: Any, channel_id: int) -> Any:
+    """The reader of the hub's briefings group, in the server of Abogi's channel."""
+    from abogi.skills.hub import HubReader
+
+    return HubReader(
+        fetch,
+        str(channel_id),
+        group=(env.get("ABOGI_HUB_GROUP") or "").strip() or "Briefings",
+        brief=(env.get("ABOGI_HUB_BRIEF") or "").strip() or "morning-briefs",
+    )
+
+
+def build_unasked(env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int, hub: Any = None) -> Any:
     """The bot's unasked work, from the environment."""
     from abogi.channels.unasked import FiredToday, Outbox, Unasked, outbox_path, owner_data_folder
 
@@ -186,6 +198,7 @@ def build_unasked(env: Mapping[str, str], relay: Relay, poster: Any, channel_id:
         fired=FiredToday(owner_data_folder(env) / "briefings-fired.json"),
         times=env.get("ABOGI_BRIEFING_TIMES", ""),
         alert_every=_seconds(env.get("ABOGI_ALERT_EVERY"), 300.0),
+        hub=hub,
     )
 
 
@@ -221,8 +234,10 @@ def main() -> None:
     async def bot_token() -> str:
         return token
 
-    poster = PrivatePoster(http_fetch(bot_token), channel, owner)
-    unasked = build_unasked(os.environ, relay, poster, own_channel)
+    fetch = http_fetch(bot_token)
+    poster = PrivatePoster(fetch, channel, owner)
+    hub = build_hub(os.environ, fetch, own_channel)
+    unasked = build_unasked(os.environ, relay, poster, own_channel, hub=hub)
     run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat)
 
 

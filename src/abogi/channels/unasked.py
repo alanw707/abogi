@@ -149,7 +149,9 @@ class Unasked:
         fired: FiredToday,
         times: str = "",
         alert_every: float = 300.0,
+        hub: Any = None,
     ) -> None:
+        self._hub = hub
         self._ask = ask
         self._check_alerts = check_alerts
         self._poster = poster
@@ -178,6 +180,12 @@ class Unasked:
         except Exception as error:  # noqa: BLE001 - say something rather than nothing
             logger.warning("Composing the briefing failed: %s: %s", type(error).__name__, error)
             text = f"I could not put your briefing together ({type(error).__name__})."
+        if self._hub is not None:
+            try:
+                opening, closing = await self._hub.briefing(now)
+                text = "\n\n".join(part for part in (opening, text, closing) if part)
+            except Exception as error:  # noqa: BLE001 - the briefing goes out without the hub
+                logger.warning("Reading the hub for the briefing failed: %s: %s", type(error).__name__, error)
         if self._held:
             text += f"\n\n{HELD_HEADING}\n" + "\n".join(f"- {alert}" for alert in self._held)
             self._held = []
@@ -188,6 +196,11 @@ class Unasked:
             self._alerts.add(await self._check_alerts())
         except Exception as error:  # noqa: BLE001 - try again at the next check
             logger.warning("Alert check failed: %s: %s", type(error).__name__, error)
+        if self._hub is not None:
+            try:
+                self._alerts.add(await self._hub.alerts(now))
+            except Exception as error:  # noqa: BLE001 - try again at the next check
+                logger.warning("Reading the hub for alerts failed: %s: %s", type(error).__name__, error)
         while (alert := self._alerts.pop()) is not None:
             if quiet(now):
                 logger.info("Quiet hours: holding an alert for the next briefing.")

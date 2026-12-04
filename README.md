@@ -44,6 +44,8 @@ One-time owner setup: `scripts/owner-setup.sh` walks through the Google OAuth cl
 | `ABOGI_DISCORD_SERVERS` | Discord servers Abogi may read and manage (numeric ids, comma-separated); bot token in `ABOGI_DISCORD_TOKEN` or Key Vault secret `discord-token` |
 | `ABOGI_DISCORD_CHANNEL` | Abogi's own private channel (numeric id): briefings, alerts and research reports post there without approval |
 | `ABOGI_DISCORD_OWNER_ID` | The owner's numeric Discord user id: the only person Abogi answers on Discord |
+| `ABOGI_HUB_GROUP` | The channel group (category) in the server of Abogi's channel whose `ga4-` channels hold the nightly analytics posts (default `Briefings`) |
+| `ABOGI_HUB_BRIEF` | The channel in that group where Hermes posts its morning brief (default `morning-briefs`) |
 | `ABOGI_HEARTBEAT_URL` | Where the bot checks in every 5 minutes, so the cloud can tell you when it stops; written by `scripts/deploy-watch.sh` |
 | `ABOGI_WEB_SEARCH=off` | Turn off web search and research |
 | `ABOGI_ALERT_MINUTES` | Alert when a meeting starts within this many minutes (default 10) |
@@ -99,6 +101,8 @@ One-time setup:
 3. Copy the channel's id (Developer Mode, right-click, Copy Channel ID) into `.env` as `ABOGI_DISCORD_CHANNEL`.
 4. Redeploy the hosted agent (`scripts/deploy.sh`), so it can post there too.
 5. Restart the bot: stop it in WSL (`pkill -f abogi.channels.discord`) and the scheduled task starts it again.
+
+The bot also reads the hub's briefings group (`ABOGI_HUB_GROUP`, in the same server). Each briefing opens with whether Hermes's morning brief came in (`ABOGI_HUB_BRIEF`) and ends with "Sites yesterday": one line per `ga4-` channel, with yesterday's sessions and users against the 7-day average, written by code from the posts' `Sessions: N | Users: N | New: N` line. Three more alerts join the others: a site below half its 7-day average (only when that average is at least 20 sessions a day), an analytics post an hour past its usual time (the middle of its last 7), and Hermes's brief not in by 06:00. A post that does not match counts as not arrived. If the hub cannot be read, the briefing goes out without it and the log says why. The bot needs View Channel and Read Message History in that group.
 
 The bot appends each briefing and alert to an outbox (`history/outbox.jsonl` in this checkout, git-ignored; `ABOGI_OUTBOX` moves it), which the voice tray reads.
 

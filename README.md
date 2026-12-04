@@ -42,6 +42,8 @@ One-time owner setup: `scripts/owner-setup.sh` walks through the Google OAuth cl
 | `ABOGI_MAIL_API=google` | Read Gmail, write drafts, and send them after approval (same Google sign-in) |
 | `ABOGI_GITHUB_REPOS` | Repositories Abogi looks after (`owner/name, ...`); token in `ABOGI_GITHUB_TOKEN` or Key Vault secret `github-token` |
 | `ABOGI_DISCORD_SERVERS` | Discord servers Abogi may read and manage (numeric ids, comma-separated); bot token in `ABOGI_DISCORD_TOKEN` or Key Vault secret `discord-token` |
+| `ABOGI_DISCORD_CHANNEL` | Abogi's own private channel (numeric id): briefings, alerts and research reports post there without approval |
+| `ABOGI_DISCORD_OWNER_ID` | The owner's numeric Discord user id: the only person Abogi answers on Discord |
 | `ABOGI_WEB_SEARCH=off` | Turn off web search and research |
 | `ABOGI_ALERT_MINUTES` | Alert when a meeting starts within this many minutes (default 10) |
 | `ABOGI_ALERT_FROM` | Comma-separated senders whose unread mail is an alert |
@@ -65,11 +67,11 @@ Needs `uv` on Windows (`winget install astral-sh.uv`), `ABOGI_TENANT_ID` in `.en
 powershell -ExecutionPolicy Bypass -File <repo>\scripts\abogi-tray.ps1   # e.g. \\wsl.localhost\<distro>\home\<you>\projects\abogi
 ```
 
-The first run prints a code to enter at microsoft.com/devicelogin to sign in to Azure; later runs are silent. Hold F9 (`ABOGI_VOICE_KEY`) and speak, release to send, press again to interrupt. The tray dot is grey idle, blue warming, red listening, amber thinking, green speaking, black offline. For hands-free, right-click the tray dot and tick "Hands-free listening" (or start with `ABOGI_VOICE_MODE=hands-free`): just talk, and F9 only stops Abogi mid-answer. While it is on, everything the microphone hears is streamed to Azure. For a wake word, tick "Wake word ("Hey Jarvis")" (or start with `ABOGI_VOICE_MODE=wake-word`): openWakeWord listens on this computer and nothing is streamed until it hears "Hey Jarvis"; then one question streams, and saying it again interrupts an answer. For your own wake word, train a model with [openWakeWord's Colab notebook](https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb?usp=sharing) and set `ABOGI_WAKE_WORD` to the downloaded `.onnx` file (the file name, such as `hey_abboggy.onnx`, becomes the phrase shown in the tray); see [docs/wake-word.md](docs/wake-word.md). The tray runs on Python 3.14 for this (onnxruntime has no 3.15 wheels yet); the launcher handles it. Abogi also speaks first: a briefing at each time in `ABOGI_BRIEFING_TIMES` (such as `07:30,17:45`), and alerts for meetings about to start or mail from `ABOGI_ALERT_FROM`, checked every `ABOGI_ALERT_EVERY` seconds (default 300, `off` to stop; the check runs in code, not the model). It waits until it is idle, and you can interrupt it like any answer. Optional: `ABOGI_VOICE` (an Azure voice name) and `ABOGI_AGENT_NAME`.
+The first run prints a code to enter at microsoft.com/devicelogin to sign in to Azure; later runs are silent. Hold F9 (`ABOGI_VOICE_KEY`) and speak, release to send, press again to interrupt. The tray dot is grey idle, blue warming, red listening, amber thinking, green speaking, black offline. For hands-free, right-click the tray dot and tick "Hands-free listening" (or start with `ABOGI_VOICE_MODE=hands-free`): just talk, and F9 only stops Abogi mid-answer. While it is on, everything the microphone hears is streamed to Azure. For a wake word, tick "Wake word ("Hey Jarvis")" (or start with `ABOGI_VOICE_MODE=wake-word`): openWakeWord listens on this computer and nothing is streamed until it hears "Hey Jarvis"; then one question streams, and saying it again interrupts an answer. For your own wake word, train a model with [openWakeWord's Colab notebook](https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb?usp=sharing) and set `ABOGI_WAKE_WORD` to the downloaded `.onnx` file (the file name, such as `hey_abboggy.onnx`, becomes the phrase shown in the tray); see [docs/wake-word.md](docs/wake-word.md). The tray runs on Python 3.14 for this (onnxruntime has no 3.15 wheels yet); the launcher handles it. Abogi also speaks first: the Discord bot raises briefings and alerts (see "Abogi's channel" below) and writes them to an outbox, which the tray reads every 30 seconds. If you used the PC in the last 10 minutes it says a new alert whole, or a briefing's first three lines and "The rest is in Discord."; otherwise it stays quiet, and what was raised while you were away is not read out later. It waits until it is idle, and you can interrupt it like any answer. Optional: `ABOGI_VOICE` (an Azure voice name) and `ABOGI_AGENT_NAME`.
 
 ### Profile and history
 
-Abogi keeps a short profile of facts and preferences (added to every turn) and a history of the steps it ran after approval, as Key Vault secrets `abogi-profile` and `abogi-history` (or under `~/.config/abogi` without a vault), never in this repository. Edit the profile with `uv run --env-file .env python -m abogi.profile show|add|edit|history`. For Abogi to save "remember that..." and its history itself, the hosted agent's identity needs `Key Vault Secrets Officer` on that vault.
+Abogi keeps a short profile of facts and preferences (added to every turn) and a history of the steps it ran after approval, or ran alone because only you could see them, as Key Vault secrets `abogi-profile` and `abogi-history` (or under `~/.config/abogi` without a vault), never in this repository. Edit the profile with `uv run --env-file .env python -m abogi.profile show|add|edit|history`. For Abogi to save "remember that..." and its history itself, the hosted agent's identity needs `Key Vault Secrets Officer` on that vault.
 
 ### Coding sessions (read-only)
 
@@ -81,7 +83,21 @@ Abogi can tell you what your Claude Code and Codex sessions on your computer are
 
 ### Discord (when away)
 
-`scripts/abogi-discord.sh` (`uv run --extra discord --env-file .env python -m abogi.channels.discord`) answers `ABOGI_DISCORD_OWNER_ID` only, in a direct message or when that account tags the bot in a server channel (the reply is visible to that server), using a bot token in `ABOGI_DISCORD_TOKEN` (enable the Message Content intent). Approvals work the same way: type "Abogi, approve" (with the tag, in a server channel). `ABOGI_DISCORD_ALERTS=on` also sends alerts; use it where the tray is not running.
+`scripts/abogi-discord.sh` (`uv run --extra discord --env-file .env python -m abogi.channels.discord`) answers `ABOGI_DISCORD_OWNER_ID` only: in a direct message, in Abogi's channel (below) without a tag, or when that account tags the bot in another server channel (the reply is visible to whoever can read that channel). It uses a bot token in `ABOGI_DISCORD_TOKEN` (enable the Message Content intent). Approvals work the same way: type "Abogi, approve" (with the tag, outside Abogi's channel).
+
+#### Abogi's channel: briefings and alerts
+
+With `ABOGI_DISCORD_CHANNEL` set, the bot is the one process that does unasked work. It gives a briefing at each time in `ABOGI_BRIEFING_TIMES` (such as `07:00,17:45`; 07:00 when empty), once a day each, and checks alerts every `ABOGI_ALERT_EVERY` seconds (default 300; the check runs in code, not the model). It posts both in Abogi's channel. Posts there run without approval while only you and the bot can read the channel ([ADR 0005](docs/adr/0005-private-steps-run-alone.md)); the bot checks that before every post and records each one in the history as "ran alone". If anyone else can read the channel, posts go to your direct messages instead, with one note saying why, until it is private again. From 22:00 to 07:00 alerts are held and listed at the end of the next briefing. Research reports are posted there too. Without `ABOGI_DISCORD_CHANNEL` the bot only answers you, and says so in its log.
+
+One-time setup:
+
+1. In your server, create a text channel for Abogi (in the briefings group, say).
+2. In its permissions, deny View Channel to `@everyone`, and allow it for the bot (by the bot's member or its own role). No other role or member may see it, and no role other than the bot's may be an Administrator. You must be the server's owner.
+3. Copy the channel's id (Developer Mode, right-click, Copy Channel ID) into `.env` as `ABOGI_DISCORD_CHANNEL`.
+4. Redeploy the hosted agent (`scripts/deploy.sh`), so it can post there too.
+5. Restart the bot: stop it in WSL (`pkill -f abogi.channels.discord`) and the scheduled task starts it again.
+
+The bot appends each briefing and alert to an outbox (`history/outbox.jsonl` in this checkout, git-ignored; `ABOGI_OUTBOX` moves it), which the voice tray reads.
 
 To keep it running on a Windows PC that stays on, run `powershell -ExecutionPolicy Bypass -File scripts\abogi-discord.ps1 -Install` once. That adds a scheduled task, "Abogi Discord", which starts the bot at every sign-in, restarts it 30 seconds after it stops, checks every 5 minutes that it is still running, and logs to `%LOCALAPPDATA%\abogi\discord.log`. `-Remove` undoes it. Two bots would both answer, so `scripts/abogi-discord.sh` stops any copy already running before it starts.
 

@@ -4,11 +4,11 @@
 
 **Blocked by:** 01 (A post in Abogi's channel runs alone).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The research skill posts the report through the Discord connector, split into Discord-sized pieces, and records it as "ran alone".
-- [ ] Fallback to the owner's direct messages when the channel is not private. A plain "could not be posted" when nothing is configured.
-- [ ] No Gmail draft is saved by research.
-- [ ] The research tool's description, and what Abogi may say about itself, say where the report goes, so "where is the report?" is answered correctly.
-- [ ] Tests, extending the research tests: the report posted in pieces with no draft saved; the DM fallback; nothing configured.
-- [ ] `uv run ruff check . && uv run pytest -q` pass. No owner data in any committed file.
+- [x] The research skill posts the report through the Discord connector, split into Discord-sized pieces, and records it as "ran alone".
+- [x] Fallback to the owner's direct messages when the channel is not private. A plain "could not be posted" when nothing is configured.
+- [x] No Gmail draft is saved by research.
+- [x] The research tool's description, and what Abogi may say about itself, say where the report goes, so "where is the report?" is answered correctly.
+- [x] Tests, extending the research tests: the report posted in pieces with no draft saved; the DM fallback; nothing configured.
+- [x] `uv run ruff check . && uv run pytest -q` pass. No owner data in any committed file.

@@ -313,14 +313,13 @@ class TrayClient:
         tenant_id: str | None,
         hands_free: bool = False,
         wake_word: bool = False,
-        briefing_times: str = "",
-        alert_every: float = 300.0,
         wake_model: str = "",
         share_sessions: bool = False,
+        outbox: Path | None = None,
     ):
         from urllib.parse import urlsplit
 
-        from abogi.channels.proactive import AlertQueue, Briefings, parse_times
+        from abogi.channels.unasked import outbox_path
         from abogi.channels.wake import wake_word as parse_wake_word
 
         self._wake_word = parse_wake_word(wake_model)
@@ -347,12 +346,11 @@ class TrayClient:
         self._switching = False  # a planned reconnect for a mode change
         self._stopping = False
         self._endpoint = endpoint
-        self._briefings = Briefings(parse_times(briefing_times))
-        self._alerts = AlertQueue()
-        self._alert_every = alert_every  # 0 turns alerts off
-        self._last_check = 0.0
-        self._pending_briefing = False
-        self._agent_client: Any = None  # direct Responses client for alert checks
+        # Briefings and alerts are raised by the Discord bot; the tray only
+        # speaks what the bot wrote to the outbox (`abogi.channels.unasked`).
+        self._outbox = outbox or outbox_path()
+        self._last_seen: str | None = None  # None until the first read: all there is old
+        self._to_say: list[str] = []
         self._credential: AsyncCredential | None = None
 
     def _ready_text(self) -> str:
@@ -549,57 +547,39 @@ class TrayClient:
             if session.state == IDLE:
                 await session.warm()
 
-    async def _proactive(self, session: VoiceSession) -> None:
-        """Briefings at their times, and alerts as they come up (step 4).
+    async def _proactive(self, session: VoiceSession, read_every: float = 30.0) -> None:
+        """Speak new briefings and alerts from the bot's outbox.
 
-        Only speaks when the session is idle, so it never talks over the owner
-        or over itself; queued alerts wait for the next quiet moment.
+        The outbox is read every 30 seconds. A new item is spoken only if the
+        PC was used in the last 10 minutes (`to_speak`); otherwise it is marked
+        seen. Speaking waits until the session is idle, so it never talks over
+        the owner or over itself.
         """
         import time as clock
-        from datetime import datetime
 
-        from abogi.channels.proactive import BRIEFING_PROMPT, alert_prompt
+        from abogi.channels.proactive import to_speak
+        from abogi.channels.unasked import read_outbox
 
+        last_read = float("-inf")
         while True:
-            await asyncio.sleep(15)
-            if self._briefings.due(datetime.now().astimezone()):
-                logger.info("Briefing time.")
-                self._pending_briefing = True
-            if self._alert_every and clock.monotonic() - self._last_check >= self._alert_every:
-                self._last_check = clock.monotonic()
+            if clock.monotonic() - last_read >= read_every:
+                last_read = clock.monotonic()
                 try:
-                    found = await asyncio.to_thread(self._check_alerts)
-                    if self._alerts.add(found):
-                        logger.info("New alerts: %d", len(found))
-                except Exception as error:  # noqa: BLE001 - alerts must never stop the client
-                    logger.warning("Alert check failed: %s: %s", type(error).__name__, error)
-            if session.state != IDLE:
-                continue
-            if self._pending_briefing:
-                if await session.announce(BRIEFING_PROMPT):
-                    self._pending_briefing = False
-                continue
-            text = self._alerts.pop()
-            if text:
-                logger.info("Alert: %s", text)
-                self._show(THINKING, text, 6000)
-                if not await session.announce(alert_prompt(text)):
-                    self._alerts.add([{"id": f"retry:{text}", "text": text}])
-
-    def _check_alerts(self) -> list[dict[str, str]]:
-        """One code-only alert check against the hosted agent (blocking)."""
-        from abogi.channels.proactive import parse_alerts
-        from abogi.skills.alerts import ALERT_CHECK
-
-        if self._agent_client is None:
-            from azure.ai.projects import AIProjectClient
-
-            project = AIProjectClient(
-                endpoint=self._endpoint, credential=self._credential._credential, allow_preview=True
-            )
-            self._agent_client = project.get_openai_client(agent_name=self._agent)
-        response = self._agent_client.responses.create(input=ALERT_CHECK)
-        return parse_alerts(response.output_text or "")
+                    items = await asyncio.to_thread(read_outbox, self._outbox)
+                    said, seen = to_speak(items, self._last_seen, minutes_since_input())
+                    if seen != self._last_seen:
+                        self._last_seen = seen
+                        await asyncio.to_thread(_save_last_seen, seen)
+                    self._to_say.extend(said)
+                except Exception as error:  # noqa: BLE001 - the outbox must never stop the client
+                    logger.warning("Reading the outbox failed: %s: %s", type(error).__name__, error)
+            while self._to_say and session.state == IDLE:
+                prompt = self._to_say[0]
+                logger.info("Saying: %s", prompt)
+                if not await session.announce(prompt):
+                    break
+                self._to_say.pop(0)
+            await asyncio.sleep(5)
 
     def run(self) -> None:
         import pystray
@@ -713,23 +693,39 @@ def main() -> None:
         tenant_id=os.environ.get("ABOGI_TENANT_ID") or None,
         hands_free=os.environ.get("ABOGI_VOICE_MODE", "push-to-talk").lower() == "hands-free",
         wake_word=os.environ.get("ABOGI_VOICE_MODE", "push-to-talk").lower() == "wake-word",
-        briefing_times=os.environ.get("ABOGI_BRIEFING_TIMES", ""),
-        alert_every=_seconds(os.environ.get("ABOGI_ALERT_EVERY"), 300.0),
         wake_model=os.environ.get("ABOGI_WAKE_WORD", ""),
         share_sessions=os.environ.get("ABOGI_SESSIONS", "").lower() == "on",
     ).run()
 
 
-def _seconds(text: str | None, default: float) -> float:
-    """A number of seconds from the environment; "0" or "off" turns it off."""
-    if text is None or not text.strip():
-        return default
-    if text.strip().lower() == "off":
-        return 0.0
+LAST_SEEN_FILE = STATE_DIR / "outbox-seen.txt"
+
+
+def _save_last_seen(item_id: str) -> None:
+    """The last outbox item the tray has dealt with, in its state folder on Windows."""
+    LAST_SEEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LAST_SEEN_FILE.write_text(item_id, encoding="utf-8")
+
+
+def minutes_since_input() -> float:
+    """Minutes since the owner last touched the keyboard or mouse (Windows).
+
+    Where that cannot be read, 0: speaking an item is better than losing it.
+    """
+    import ctypes
+
+    class LastInputInfo(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
     try:
-        return max(0.0, float(text))
-    except ValueError:
-        return default
+        info = LastInputInfo()
+        info.cbSize = ctypes.sizeof(info)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):  # type: ignore[attr-defined]
+            return 0.0
+        idle_ms = (ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return 0.0
+    return idle_ms / 60_000
 
 
 if __name__ == "__main__":

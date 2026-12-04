@@ -33,6 +33,23 @@ class Tool:
     # the arguments into the sentence the owner hears before approving.
     outward: bool = False
     read_back: Callable[[dict[str, Any]], str | Awaitable[str]] | None = None
+    # A check on the arguments that decides, per call, whether it is outward
+    # (ADR 0005): a post in a channel only the owner can read is not. It is
+    # code, never the model; without it `outward` decides, and if it raises
+    # the call counts as outward.
+    is_outward: Callable[[dict[str, Any]], bool | Awaitable[bool]] | None = None
+
+    async def outward_call(self, arguments: dict[str, Any]) -> bool:
+        """Whether this call must be held for the owner's approval."""
+        if self.is_outward is None:
+            return self.outward
+        try:
+            answer = self.is_outward(arguments)
+            if inspect.isawaitable(answer):
+                answer = await answer
+        except Exception:  # noqa: BLE001 - when in doubt, ask the owner
+            return True
+        return answer is not False
 
     def schema(self) -> dict[str, Any]:
         return {
@@ -51,6 +68,8 @@ class ToolCall:
 
 
 Hold = Callable[[ToolCall, str], None]  # (the outward call, its read-back sentence)
+# (the read-back of a call that ran without approval, its output); may be a coroutine
+RanAlone = Callable[[str, str], Awaitable[None] | None]
 
 
 class Pause(str):
@@ -107,6 +126,7 @@ async def run_turn(
     *,
     hold: Hold | None = None,
     hosted_tools: list[dict[str, Any]] | None = None,
+    ran_alone: RanAlone | None = None,
 ) -> str:
     """Run one owner turn to completion and return the spoken-length answer.
 
@@ -117,7 +137,7 @@ async def run_turn(
         chunk
         async for chunk in stream_turn(
             client, model, instructions, items, tools, max_steps, reasoning_effort,
-            hold=hold, hosted_tools=hosted_tools,
+            hold=hold, hosted_tools=hosted_tools, ran_alone=ran_alone,
         )
     ]
     return "".join(chunks)
@@ -134,6 +154,7 @@ async def stream_turn(
     *,
     hold: Hold | None = None,
     hosted_tools: list[dict[str, Any]] | None = None,
+    ran_alone: RanAlone | None = None,
 ) -> AsyncIterator[str]:
     """Like `run_turn`, but yields the answer text as the model writes it.
 
@@ -142,7 +163,9 @@ async def stream_turn(
     "Let me check.") is yielded too, so the owner hears it before the tool runs.
 
     An outward tool call is passed to `hold` instead of being run; without
-    `hold` it is refused. At most one step per turn is held.
+    `hold` it is refused. At most one step per turn is held. A call whose
+    tool's check on arguments says it is not outward runs at once, and its
+    read-back and output go to `ran_alone` (ADR 0005).
 
     `hosted_tools` are platform tools such as `{"type": "web_search"}`: the
     model service runs them itself, so they never reach `_dispatch`.
@@ -210,7 +233,7 @@ async def stream_turn(
             ends_with_space = True
             yield PAUSE
         for call in calls:
-            items.append(_tool_output(call, await _dispatch(by_name, call, hold, held)))
+            items.append(_tool_output(call, await _dispatch(by_name, call, hold, held, ran_alone)))
         past_calls.extend(calls)
 
 
@@ -249,12 +272,25 @@ HELD = (
 
 
 async def _dispatch(
-    by_name: dict[str, Tool], call: ToolCall, hold: Hold | None, held: list[ToolCall]
+    by_name: dict[str, Tool],
+    call: ToolCall,
+    hold: Hold | None,
+    held: list[ToolCall],
+    ran_alone: RanAlone | None = None,
 ) -> str:
     """Run a sandboxed tool; hold an outward one for approval instead."""
     tool = by_name.get(call.name)
-    if tool is None or not tool.outward:
+    if tool is None or (not tool.outward and tool.is_outward is None):
         return await run_tool(by_name, call)
+    try:
+        arguments = json.loads(call.arguments or "{}")
+    except ValueError as error:  # bad arguments go back to the model to fix
+        return f"Error: {type(error).__name__}: {error}"
+    if not await tool.outward_call(arguments):
+        output = await run_tool(by_name, call)
+        if ran_alone is not None:
+            await _report_ran_alone(tool, call, arguments, output, ran_alone)
+        return output
     if hold is None:
         return "Not run: this step needs the owner's approval, and this channel cannot ask for it."
     if held:
@@ -263,7 +299,6 @@ async def _dispatch(
             "Offer this one again after the first is approved."
         )
     try:
-        arguments = json.loads(call.arguments or "{}")
         read_back = tool.read_back(arguments) if tool.read_back else f"{tool.name} {call.arguments}"
         if inspect.isawaitable(read_back):
             read_back = await read_back  # such as looking up the event being moved
@@ -272,6 +307,21 @@ async def _dispatch(
     hold(call, read_back)
     held.append(call)
     return HELD.format(read_back=read_back)
+
+
+async def _report_ran_alone(
+    tool: Tool, call: ToolCall, arguments: dict[str, Any], output: str, ran_alone: RanAlone
+) -> None:
+    """Tell `ran_alone` what ran; a failure here never changes the step's outcome."""
+    try:
+        read_back = tool.read_back(arguments) if tool.read_back else f"{tool.name} {call.arguments}"
+        if inspect.isawaitable(read_back):
+            read_back = await read_back
+        done = ran_alone(read_back, output)
+        if inspect.isawaitable(done):
+            await done
+    except Exception:  # noqa: BLE001 - the step already ran
+        pass
 
 
 async def run_tool(by_name: dict[str, Tool], call: ToolCall) -> str:

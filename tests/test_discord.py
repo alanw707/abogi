@@ -4,7 +4,6 @@ import json
 from types import SimpleNamespace
 
 from abogi.channels.discord import Relay, split_message, without_tag
-from abogi.channels.proactive import AlertQueue
 from abogi.skills.alerts import ALERT_CHECK
 
 OWNER = 42
@@ -50,13 +49,40 @@ async def test_each_channel_is_one_conversation_so_approvals_follow_the_read_bac
     assert agent.requests[1]["previous_response_id"] == "resp_1"
 
 
-async def test_alerts_are_sent_once():
-    alert = {"alerts": [{"id": "event:e1", "text": "Dentist starts at 2:00 PM, in 8 minutes."}]}
-    agent = Agent([json.dumps(alert), json.dumps(alert)])
-    relay, queue = Relay(agent, OWNER), AlertQueue()
-    assert await relay.check_alerts(queue) == ["Dentist starts at 2:00 PM, in 8 minutes."]
-    assert await relay.check_alerts(queue) == []
+async def test_the_alert_check_is_a_plain_request_answered_by_code():
+    alert = {"alerts": [{"id": "event:e1", "text": "A meeting starts at 2:00 PM, in 8 minutes."}]}
+    agent = Agent([json.dumps(alert)])
+    assert await Relay(agent, OWNER).alerts() == alert["alerts"]
     assert agent.requests[0] == {"input": ALERT_CHECK}
+
+
+async def test_a_reply_under_the_briefing_continues_its_conversation(tmp_path):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from abogi.channels.discord import build_unasked
+    from abogi.channels.proactive import BRIEFING_PROMPT
+
+    class Poster:
+        async def deliver(self, text):
+            return "the owner's direct messages"
+
+    agent = Agent(["Two meetings today.", "The second is with Sam at 3 PM.", '{"alerts": []}'])
+    relay = Relay(agent, OWNER, own_channel=500)
+    env = {"ABOGI_OUTBOX": str(tmp_path / "outbox.jsonl"), "ABOGI_PROFILE_DIR": str(tmp_path / "profile")}
+    unasked = build_unasked(env, relay, Poster(), 500)
+    await unasked.step(datetime(2026, 12, 4, 7, 0, tzinfo=ZoneInfo("UTC")))
+    await relay.answer(500, "Tell me more about the second meeting.")
+    assert agent.requests[0] == {"input": BRIEFING_PROMPT}
+    assert agent.requests[2]["previous_response_id"] == "resp_1"  # after the alert check in between
+
+
+def test_in_abogis_channel_the_owner_need_not_tag_the_bot():
+    relay = Relay(Agent([]), OWNER, own_channel=500)
+    assert relay.accepts(OWNER, is_dm=False, is_bot=False, channel_id=500)
+    assert not relay.accepts(OWNER, is_dm=False, is_bot=False, channel_id=11)  # another channel still needs a tag
+    assert not relay.accepts(7, is_dm=False, is_bot=False, channel_id=500)  # someone else
+    assert not Relay(Agent([]), OWNER).accepts(OWNER, is_dm=False, is_bot=False, channel_id=500)  # not configured
 
 
 def test_long_replies_are_split_at_line_breaks_under_the_limit():

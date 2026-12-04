@@ -46,7 +46,22 @@ def test_history_keeps_the_newest_entries(tmp_path):
         anyio.run(memory.record, f"Step {n}.", "done", when)
     entries = json.loads((tmp_path / f"{HISTORY}.txt").read_text())
     assert len(entries) == 200 and entries[-1]["step"] == "Step 204."
-    assert anyio.run(memory.recent, 1) == "2026-11-23T09:00: Step 204. -> done"
+    assert anyio.run(memory.recent, 1) == "2026-11-23T09:00 (approved): Step 204. -> done"
+
+
+def test_a_step_that_ran_alone_is_marked_apart_from_approved_ones(tmp_path):
+    memory = Memory(FileStore(tmp_path))
+    when = datetime(2026, 12, 4, 7, 0)
+    anyio.run(memory.record, "Send the email to Sam.", "Sent.", when)
+
+    async def ran_alone():
+        await memory.record("Post the briefing in Abogi's channel.", "Posted.", when, ran_alone=True)
+
+    anyio.run(ran_alone)
+    assert anyio.run(memory.recent, 5).splitlines() == [
+        "2026-12-04T07:00 (approved): Send the email to Sam. -> Sent.",
+        "2026-12-04T07:00 (ran alone): Post the briefing in Abogi's channel. -> Posted.",
+    ]
 
 
 def test_the_profile_goes_into_the_instructions_marked_as_the_owners():

@@ -4,12 +4,12 @@
 
 **Blocked by:** 02 (Alerts post in Abogi's channel).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The bot reads `ABOGI_BRIEFING_TIMES`. Empty means 07:00, and times the owner sets are kept.
-- [ ] Each time fires once a day, and only within 30 minutes of it (the existing `Briefings` rule).
-- [ ] The times that fired today are saved in a small state file in the git-ignored owner-data folder, so a restart does not repeat a briefing.
-- [ ] The briefing is asked for in Abogi's channel's conversation (the relay's chain for that channel), so "tell me more about the second meeting" works as a reply.
-- [ ] A long briefing is split into Discord-sized posts.
-- [ ] Tests, at the bot's step seam: the 07:00 default; set times; once a day across a restart; skipped when more than 30 minutes late; the reply continuing the chain; the DM fallback.
-- [ ] `uv run ruff check . && uv run pytest -q` pass. No owner data in any committed file.
+- [x] The bot reads `ABOGI_BRIEFING_TIMES`. Empty means 07:00, and times the owner sets are kept.
+- [x] Each time fires once a day, and only within 30 minutes of it (the existing `Briefings` rule).
+- [x] The times that fired today are saved in a small state file in the git-ignored owner-data folder, so a restart does not repeat a briefing.
+- [x] The briefing is asked for in Abogi's channel's conversation (the relay's chain for that channel), so "tell me more about the second meeting" works as a reply.
+- [x] A long briefing is split into Discord-sized posts.
+- [x] Tests, at the bot's step seam: the 07:00 default; set times; once a day across a restart; skipped when more than 30 minutes late; the reply continuing the chain; the DM fallback.
+- [x] `uv run ruff check . && uv run pytest -q` pass. No owner data in any committed file.

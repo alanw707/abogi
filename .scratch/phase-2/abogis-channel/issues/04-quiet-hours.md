@@ -4,11 +4,11 @@
 
 **Blocked by:** 03 (Briefings from the bot).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An alert first raised between 22:00 and 07:00 is not posted. It is held in memory.
-- [ ] The next briefing ends with every held alert, including one that stopped being current overnight. The held list is then empty.
-- [ ] Quiet hours are fixed: there is no setting.
-- [ ] A restart loses held alerts. The ones still current are raised again by the next check, which is accepted.
-- [ ] Tests, at the bot's step seam: an alert at 23:00 held and listed after the 07:00 briefing; an alert at 21:59 posted at once; an empty held list adds no heading.
-- [ ] `uv run ruff check . && uv run pytest -q` pass.
+- [x] An alert first raised between 22:00 and 07:00 is not posted. It is held in memory.
+- [x] The next briefing ends with every held alert, including one that stopped being current overnight. The held list is then empty.
+- [x] Quiet hours are fixed: there is no setting.
+- [x] A restart loses held alerts. The ones still current are raised again by the next check, which is accepted.
+- [x] Tests, at the bot's step seam: an alert at 23:00 held and listed after the 07:00 briefing; an alert at 21:59 posted at once; an empty held list adds no heading.
+- [x] `uv run ruff check . && uv run pytest -q` pass.

@@ -1,20 +1,21 @@
-"""Discord: reach Abogi by direct message, or by tagging it in a server channel (step 4).
+"""Discord: reach Abogi by direct message, in Abogi's channel, or by tagging it.
 
 Run with `uv run --extra discord --env-file .env python -m abogi.channels.discord`
 anywhere that can sign in to Azure (it calls the hosted agent like the CLI).
 
 - Only the owner (`ABOGI_DISCORD_OWNER_ID`) is answered: in a direct message,
-  or in a server channel when the owner tags the bot. Everyone else, and every
-  other bot, is ignored, so the bot is safe to leave running. A reply in a
-  server channel is visible to that server and pings no one.
+  in Abogi's channel (`ABOGI_DISCORD_CHANNEL`) without a tag, or in another
+  server channel when the owner tags the bot. Everyone else, and every other
+  bot, is ignored, so the bot is safe to leave running. A reply in a server
+  channel is visible to whoever can read that channel and pings no one.
 - An accepted message gets an eyes reaction at once, since the answer takes
   the agent several seconds.
 - Each channel is one conversation, chained by `previous_response_id`, so
   approvals work as they do by voice: Abogi reads the step back, and typing
   "Abogi, approve" runs it (ADR 0004).
-- With `ABOGI_DISCORD_ALERTS=on` it also sends alerts (the same code-only
-  check the tray uses) every `ABOGI_ALERT_EVERY` seconds. Turn it on where the
-  tray is not running, or alerts arrive twice.
+- With `ABOGI_DISCORD_CHANNEL` set, the bot is the one process that does
+  unasked work: briefings, alerts and quiet hours (`abogi.channels.unasked`),
+  posted in Abogi's channel while only the owner can read it.
 
 Needs a Discord application with a bot user (`ABOGI_DISCORD_TOKEN`) and the
 Message Content intent, invited to a server the owner is in so DMs can start.
@@ -26,32 +27,21 @@ import asyncio
 import logging
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from abogi.channels.proactive import AlertQueue, parse_alerts
+from abogi.channels.proactive import parse_alerts
+from abogi.connectors.discord import split_message
 from abogi.skills.alerts import ALERT_CHECK
+
+__all__ = ["Relay", "split_message", "without_tag"]
 
 logger = logging.getLogger("abogi.discord")
 
-LIMIT = 2000  # Discord's message length limit
 SEEN = "\N{EYES}"  # the reaction that says "received, working on it"
-
-
-def split_message(text: str, limit: int = LIMIT) -> list[str]:
-    """Split a reply into Discord-sized pieces, preferring line then word breaks."""
-    text = text.strip() or "(no answer)"
-    pieces = []
-    while len(text) > limit:
-        cut = text.rfind("\n", 0, limit)
-        if cut < limit // 2:
-            cut = text.rfind(" ", 0, limit)
-        if cut < limit // 2:
-            cut = limit
-        pieces.append(text[:cut].rstrip())
-        text = text[cut:].lstrip()
-    pieces.append(text)
-    return pieces
+STEP_EVERY = 30.0  # seconds between steps of the unasked work
 
 
 def without_tag(text: str, bot_id: int) -> str:
@@ -66,15 +56,17 @@ class Relay:
     run in a thread so the Discord connection keeps its heartbeat.
     """
 
-    def __init__(self, agent: Any, owner_id: int) -> None:
+    def __init__(self, agent: Any, owner_id: int, own_channel: int | None = None) -> None:
         self._agent = agent
         self._owner_id = owner_id
+        self._own_channel = own_channel
         self._previous: dict[int, str] = {}  # channel id -> last response id
         self._locks: dict[int, asyncio.Lock] = {}
 
-    def accepts(self, author_id: int, is_dm: bool, is_bot: bool, tagged: bool = False) -> bool:
-        """The owner, in a direct message or tagging the bot in a server channel."""
-        return (is_dm or tagged) and not is_bot and author_id == self._owner_id
+    def accepts(self, author_id: int, is_dm: bool, is_bot: bool, tagged: bool = False, channel_id: int = 0) -> bool:
+        """The owner: in a direct message, in Abogi's channel, or tagging the bot elsewhere."""
+        here = is_dm or tagged or (self._own_channel is not None and channel_id == self._own_channel)
+        return here and not is_bot and author_id == self._owner_id
 
     async def answer(self, channel_id: int, text: str) -> str:
         lock = self._locks.setdefault(channel_id, asyncio.Lock())
@@ -87,13 +79,10 @@ class Relay:
                 self._previous[channel_id] = response.id
             return response.output_text or ""
 
-    async def check_alerts(self, queue: AlertQueue) -> list[str]:
+    async def alerts(self) -> list[dict[str, str]]:
+        """One code-only alert check against the hosted agent (no model call)."""
         response = await asyncio.to_thread(self._agent.responses.create, input=ALERT_CHECK)
-        queue.add(parse_alerts(response.output_text or ""))
-        texts = []
-        while (text := queue.pop()) is not None:
-            texts.append(text)
-        return texts
+        return parse_alerts(response.output_text or "")
 
 
 def make_agent_client(endpoint: str, agent_name: str) -> Any:
@@ -107,9 +96,10 @@ def make_agent_client(endpoint: str, agent_name: str) -> Any:
 def run(
     token: str,
     relay: Relay,
-    owner_id: int,
     *,
-    alert_every: float = 0.0,
+    unasked: Any = None,
+    poster: Any = None,
+    zone: ZoneInfo | None = None,
     client_factory: Callable[..., Any] | None = None,
 ) -> None:
     import discord
@@ -118,30 +108,33 @@ def run(
     intents.message_content = True
     intents.dm_messages = True
     client = (client_factory or discord.Client)(intents=intents)
+    tasks: set[asyncio.Task[None]] = set()  # kept so the loop is not collected
 
-    async def send_alerts() -> None:
-        await client.wait_until_ready()
-        owner = await client.fetch_user(owner_id)
-        queue = AlertQueue()
+    async def unasked_work() -> None:
+        privacy = await poster.privacy()
+        if privacy.private:
+            logger.info("Abogi's channel is private: briefings and alerts post there.")
+        else:
+            logger.warning("Abogi's channel is not private (%s): posts go to the owner's DMs.", privacy.reason)
         while not client.is_closed():
             try:
-                for text in await relay.check_alerts(queue):
-                    await owner.send(f"Alert: {text}")
+                await unasked.step(datetime.now(zone) if zone else datetime.now().astimezone())
             except Exception as error:  # noqa: BLE001 - keep the bot up
-                logger.warning("Alert check failed: %s: %s", type(error).__name__, error)
-            await asyncio.sleep(alert_every)
+                logger.warning("Unasked work failed: %s: %s", type(error).__name__, error)
+            await asyncio.sleep(STEP_EVERY)
 
     @client.event
     async def on_ready() -> None:
-        logger.info("Discord connected as %s; answering the owner's DMs and tags only.", client.user)
-        if alert_every:
-            client.loop.create_task(send_alerts())
+        logger.info("Discord connected as %s; answering the owner only.", client.user)
+        if unasked is not None and not tasks:
+            task = client.loop.create_task(unasked_work())
+            tasks.add(task)
 
     @client.event
     async def on_message(message: Any) -> None:
         is_dm = isinstance(message.channel, discord.DMChannel)
         tagged = client.user in message.mentions  # the bot itself, not @everyone or a role
-        if not relay.accepts(message.author.id, is_dm, message.author.bot, tagged):
+        if not relay.accepts(message.author.id, is_dm, message.author.bot, tagged, message.channel.id):
             return
         text = without_tag(message.content, client.user.id)
         if not text:
@@ -162,7 +155,39 @@ def run(
     client.run(token, log_handler=None)
 
 
+def build_unasked(env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int) -> Any:
+    """The bot's unasked work, from the environment."""
+    from abogi.channels.unasked import FiredToday, Outbox, Unasked, outbox_path, owner_data_folder
+
+    try:
+        from abogi.profile import Memory, build_store
+
+        history: Any = Memory(build_store(env))
+    except Exception as error:  # noqa: BLE001 - posts still go out without the History
+        logger.warning("History unavailable: %s: %s", type(error).__name__, error)
+        history = None
+    return Unasked(
+        ask=lambda prompt: relay.answer(channel_id, prompt),
+        check_alerts=relay.alerts,
+        poster=poster,
+        history=history,
+        outbox=Outbox(outbox_path(env)),
+        fired=FiredToday(owner_data_folder(env) / "briefings-fired.json"),
+        times=env.get("ABOGI_BRIEFING_TIMES", ""),
+        alert_every=_seconds(env.get("ABOGI_ALERT_EVERY"), 300.0),
+    )
+
+
+def _seconds(text: str | None, default: float) -> float:
+    try:
+        return max(0.0, float(text)) if text and text.strip() else default
+    except ValueError:
+        return default
+
+
 def main() -> None:
+    from abogi.connectors.discord import PrivatePoster, http_fetch
+
     logging.basicConfig(level=os.environ.get("ABOGI_LOG_LEVEL", "INFO"), format="%(asctime)s %(message)s")
     logging.getLogger("azure").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -171,9 +196,22 @@ def main() -> None:
     if not token or not owner.isdigit():
         raise SystemExit("Set ABOGI_DISCORD_TOKEN and ABOGI_DISCORD_OWNER_ID (your numeric Discord user id).")
     agent = make_agent_client(os.environ["ABOGI_PROJECT_ENDPOINT"], os.environ.get("ABOGI_AGENT_NAME", "abogi"))
-    alerts_on = os.environ.get("ABOGI_DISCORD_ALERTS", "").lower() == "on"
-    every = float(os.environ.get("ABOGI_ALERT_EVERY") or 300) if alerts_on else 0.0
-    run(token, Relay(agent, int(owner)), int(owner), alert_every=every)
+    channel = os.environ.get("ABOGI_DISCORD_CHANNEL", "").strip()
+    own_channel = int(channel) if channel.isdigit() else None
+    relay = Relay(agent, int(owner), own_channel)
+    named = os.environ.get("ABOGI_TIMEZONE", "").strip()
+    zone = ZoneInfo(named) if named else None  # else this machine's local time
+    if own_channel is None:
+        logger.warning("ABOGI_DISCORD_CHANNEL is not set: no briefings or alerts (answering the owner only).")
+        run(token, relay, zone=zone)
+        return
+
+    async def bot_token() -> str:
+        return token
+
+    poster = PrivatePoster(http_fetch(bot_token), channel, owner)
+    unasked = build_unasked(os.environ, relay, poster, own_channel)
+    run(token, relay, unasked=unasked, poster=poster, zone=zone)
 
 
 if __name__ == "__main__":

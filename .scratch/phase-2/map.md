@@ -34,6 +34,11 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 - [One place to work from](issues/12-one-place-to-work-from.md): Discord, in Abogi's own channel, with voice as the same conversation by speech; a pinned board shows what waits on the owner, errands, alerts and tasks due; each errand has its own thread, and an approval covers only the step read back where it is typed. No page for now.
 - [Learning from mistakes](issues/13-learning-from-mistakes.md): a correction goes to the Profile, a Notebook entry, a lesson or an issue on Abogi's repository, by what it is about; lessons are kept by job, written only when the owner says so or corrects the same thing twice, and listed or forgotten by asking. A lesson never loosens an approval.
 - [Steps that run without approval](issues/14-steps-that-run-without-approval.md): an errand's own work and steps only the owner can see (Abogi's own channel, its threads, the board) run alone, checked in code against a configured list; every step others can see stays approved this phase, and push with pull request is one step. Recorded in ADR 0005.
+- [Rank the slices and choose the first](issues/15-rank-the-slices.md): eleven slices, ranked; the first is **Abogi's channel** (the bot alone raises briefings and alerts, posts them in Abogi's private channel with quiet hours, and the tray speaks them from an outbox when the owner is at the PC). Only that slice goes to `/to-spec` now.
+
+## Status
+
+Done 2026-12-03: every ticket is resolved or out of scope, and the destination is reached. The ranked list and the first slice are in [Rank the slices and choose the first](issues/15-rank-the-slices.md). Next: `/to-spec` for "Abogi's channel". The fog below stays as the starting point for later efforts.
 
 ## Not yet specified
 

@@ -44,6 +44,7 @@ One-time owner setup: `scripts/owner-setup.sh` walks through the Google OAuth cl
 | `ABOGI_DISCORD_SERVERS` | Discord servers Abogi may read and manage (numeric ids, comma-separated); bot token in `ABOGI_DISCORD_TOKEN` or Key Vault secret `discord-token` |
 | `ABOGI_DISCORD_CHANNEL` | Abogi's own private channel (numeric id): briefings, alerts and research reports post there without approval |
 | `ABOGI_DISCORD_OWNER_ID` | The owner's numeric Discord user id: the only person Abogi answers on Discord |
+| `ABOGI_HEARTBEAT_URL` | Where the bot checks in every 5 minutes, so the cloud can tell you when it stops; written by `scripts/deploy-watch.sh` |
 | `ABOGI_WEB_SEARCH=off` | Turn off web search and research |
 | `ABOGI_ALERT_MINUTES` | Alert when a meeting starts within this many minutes (default 10) |
 | `ABOGI_ALERT_FROM` | Comma-separated senders whose unread mail is an alert |
@@ -68,6 +69,8 @@ powershell -ExecutionPolicy Bypass -File <repo>\scripts\abogi-tray.ps1   # e.g. 
 ```
 
 The first run prints a code to enter at microsoft.com/devicelogin to sign in to Azure; later runs are silent. Hold F9 (`ABOGI_VOICE_KEY`) and speak, release to send, press again to interrupt. The tray dot is grey idle, blue warming, red listening, amber thinking, green speaking, black offline. For hands-free, right-click the tray dot and tick "Hands-free listening" (or start with `ABOGI_VOICE_MODE=hands-free`): just talk, and F9 only stops Abogi mid-answer. While it is on, everything the microphone hears is streamed to Azure. For a wake word, tick "Wake word ("Hey Jarvis")" (or start with `ABOGI_VOICE_MODE=wake-word`): openWakeWord listens on this computer and nothing is streamed until it hears "Hey Jarvis"; then one question streams, and saying it again interrupts an answer. For your own wake word, train a model with [openWakeWord's Colab notebook](https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb?usp=sharing) and set `ABOGI_WAKE_WORD` to the downloaded `.onnx` file (the file name, such as `hey_abboggy.onnx`, becomes the phrase shown in the tray); see [docs/wake-word.md](docs/wake-word.md). The tray runs on Python 3.14 for this (onnxruntime has no 3.15 wheels yet); the launcher handles it. Abogi also speaks first: the Discord bot raises briefings and alerts (see "Abogi's channel" below) and writes them to an outbox, which the tray reads every 30 seconds. If you used the PC in the last 10 minutes it says a new alert whole, or a briefing's first three lines and "The rest is in Discord."; otherwise it stays quiet, and what was raised while you were away is not read out later. It waits until it is idle, and you can interrupt it like any answer. Optional: `ABOGI_VOICE` (an Azure voice name) and `ABOGI_AGENT_NAME`.
+
+To start the tray at every sign-in, run it by hand once (for the Azure sign-in code), then run `powershell -ExecutionPolicy Bypass -File <repo>\scripts\abogi-tray.ps1 -Install`. That adds a scheduled task, "Abogi Tray", which starts it hidden at sign-in and restarts it 30 seconds after a crash. Quit in the tray menu ends it until the next sign-in. `-Remove` undoes it. Starts and stops are logged in `%LOCALAPPDATA%\abogi\tray.log`.
 
 ### Profile and history
 
@@ -98,6 +101,10 @@ One-time setup:
 5. Restart the bot: stop it in WSL (`pkill -f abogi.channels.discord`) and the scheduled task starts it again.
 
 The bot appends each briefing and alert to an outbox (`history/outbox.jsonl` in this checkout, git-ignored; `ABOGI_OUTBOX` moves it), which the voice tray reads.
+
+#### Knowing when the bot has stopped
+
+If the bot stops, briefings and alerts stop with it, and it cannot say so. A small Azure Function notices instead. The bot checks in with it every 5 minutes. After 15 minutes without a check-in, the function sends you one Discord direct message saying when the bot was last seen, even at night, and one more when it is back. To set it up, put an existing resource group in `.env` as `ABOGI_WATCH_GROUP` and run `scripts/deploy-watch.sh` in WSL (after `az login`). It needs the bot token in Key Vault (`scripts/save-secret.sh discord-vault`). It creates a storage account and a Flex Consumption function app, which stay within the free monthly allowance apart from a few cents of storage. It writes `ABOGI_HEARTBEAT_URL` into `.env`; then restart the bot. Run the script again after changing `cloud/watch` or `src/abogi/watch.py`.
 
 To keep it running on a Windows PC that stays on, run `powershell -ExecutionPolicy Bypass -File scripts\abogi-discord.ps1 -Install` once. That adds a scheduled task, "Abogi Discord", which starts the bot at every sign-in, restarts it 30 seconds after it stops, checks every 5 minutes that it is still running, and logs to `%LOCALAPPDATA%\abogi\discord.log`. `-Remove` undoes it. Two bots would both answer, so `scripts/abogi-discord.sh` stops any copy already running before it starts.
 

@@ -40,6 +40,8 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 
 Done 2026-12-03: every ticket is resolved or out of scope, and the destination is reached. The ranked list and the first slice are in [Rank the slices and choose the first](issues/15-rank-the-slices.md). Next: `/to-spec` for "Abogi's channel". The fog below stays as the starting point for later efforts.
 
+Built so far: slice 1, [Abogi's channel](issues/17-spec-abogis-channel.md); slice 2, [Heartbeat and cloud timer](issues/18-spec-heartbeat.md), which tells the owner by DM, at once, instead of posting in the hub after quiet hours.
+
 ## Not yet specified
 
 - **Hands without an API**: driving a browser or the desktop. "Starting work on a project by name" did not need it: Abogi says where to go and opens nothing. "The mix-set handoff" did not need it either: sessions Abogi owns and files on the home machine were enough. Nothing on the map asks for it now; it returns only if a later slice does.

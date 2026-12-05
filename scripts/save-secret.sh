@@ -4,6 +4,7 @@
 #   scripts/save-secret.sh discord    -> ABOGI_DISCORD_TOKEN in .env (git-ignored) and
 #                                        Key Vault secret "discord-token" (for the hosted agent)
 #   scripts/save-secret.sh discord-vault -> copy the token already in .env to Key Vault
+#   scripts/save-secret.sh notion     -> ABOGI_NOTION_TOKEN in .env and Key Vault secret "notion-token"
 # Run in WSL, right after pressing the site's own Copy button: sites show a token once.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -33,7 +34,14 @@ case "${1:-}" in
     echo "Saved to .env as ABOGI_DISCORD_TOKEN."
     to_vault discord-token "$token"
     ;;
-  *) echo "Usage: scripts/save-secret.sh github|discord|discord-vault"; exit 2 ;;
+  notion)
+    case "$token" in ntn_*|secret_*) ;; *) echo "The clipboard does not hold a Notion token (ntn_... or secret_...). Nothing saved."; exit 1 ;; esac
+    sed -i '/^ABOGI_NOTION_TOKEN=/d' .env
+    printf 'ABOGI_NOTION_TOKEN=%s\n' "$token" >> .env
+    echo "Saved to .env as ABOGI_NOTION_TOKEN."
+    to_vault notion-token "$token"
+    ;;
+  *) echo "Usage: scripts/save-secret.sh github|discord|discord-vault|notion"; exit 2 ;;
 esac
 powershell.exe -NoProfile -Command 'Set-Clipboard -Value $null'
 echo "Clipboard cleared."

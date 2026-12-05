@@ -46,6 +46,8 @@ One-time owner setup: `scripts/owner-setup.sh` walks through the Google OAuth cl
 | `ABOGI_DISCORD_OWNER_ID` | The owner's numeric Discord user id: the only person Abogi answers on Discord |
 | `ABOGI_HUB_GROUP` | The channel group (category) in the server of Abogi's channel whose `ga4-` channels hold the nightly analytics posts (default `Briefings`) |
 | `ABOGI_HUB_BRIEF` | The channel in that group where Hermes posts its morning brief (default `morning-briefs`) |
+| `ABOGI_NOTION_TOKEN` | Notion connection token for the owner's task database (`scripts/save-secret.sh notion`); the hosted agent reads Key Vault secret `notion-token` from the vault in `ABOGI_NOTION_TOKEN_VAULT` instead |
+| `ABOGI_NOTION_TASKS` | The task database's URL, needed only when the connection can see more than one database |
 | `ABOGI_HEARTBEAT_URL` | Where the bot checks in every 5 minutes, so the cloud can tell you when it stops; written by `scripts/deploy-watch.sh` |
 | `ABOGI_WEB_SEARCH=off` | Turn off web search and research |
 | `ABOGI_ALERT_MINUTES` | Alert when a meeting starts within this many minutes (default 10) |
@@ -91,6 +93,12 @@ uv run --env-file .env python -m abogi.notebook show|edit [projects|people]
 ```
 
 The draft fills the repository from `git remote`, the Discord and `ga4-` channels by the folder's name in the server of Abogi's channel (needs `ABOGI_DISCORD_TOKEN` and `ABOGI_DISCORD_CHANNEL`), and the site from the GitHub repository's website field (when `gh` is signed in); anything else is left for you. A project untouched for 90 days, or whose channel is in an archive category, is drafted inactive. Run `draft` again later: it keeps your edits, fills only missing fields, and lists proposed status changes at the top.
+
+### Notion tasks
+
+Abogi reads your Notion task database and lists open tasks ("what's due this week?", "what am I waiting on?", "tasks tagged shop"), and adds one when you ask ("add a task to send the quote by Friday"), after "Abogi, approve". It never edits or closes a task. The morning briefing ends with one Notion line: overdue and due-today tasks and how many wait on others.
+
+To connect it, create an internal connection at notion.so/profile/integrations with Read content and Insert content, copy its token, and run `scripts/save-secret.sh notion` in WSL (it saves `ABOGI_NOTION_TOKEN` to `.env` and the Key Vault secret `notion-token`). Then share only the task database with it: open the database, `•••` > Connections > Add connections. Fields are found by type (the title, the first status property or a select named Status, the first multi-select as tags, the first date as the due date), so your column names do not matter. Something you are owed is a task whose status contains "waiting" or that is tagged "Waiting on". For the hosted agent, set `ABOGI_NOTION_TOKEN_VAULT` and redeploy; restart the Discord bot for the briefing line.
 
 ### Coding sessions (read-only)
 

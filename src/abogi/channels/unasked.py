@@ -150,8 +150,10 @@ class Unasked:
         times: str = "",
         alert_every: float = 300.0,
         hub: Any = None,
+        notion: Any = None,
     ) -> None:
         self._hub = hub
+        self._notion = notion
         self._ask = ask
         self._check_alerts = check_alerts
         self._poster = poster
@@ -186,6 +188,11 @@ class Unasked:
                 text = "\n\n".join(part for part in (opening, text, closing) if part)
             except Exception as error:  # noqa: BLE001 - the briefing goes out without the hub
                 logger.warning("Reading the hub for the briefing failed: %s: %s", type(error).__name__, error)
+        if self._notion is not None:
+            try:
+                text += "\n\n" + await self._notion.briefing_line(now)
+            except Exception as error:  # noqa: BLE001 - the briefing goes out without Notion
+                logger.warning("Reading Notion for the briefing failed: %s: %s", type(error).__name__, error)
         if self._held:
             text += f"\n\n{HELD_HEADING}\n" + "\n".join(f"- {alert}" for alert in self._held)
             self._held = []

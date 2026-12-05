@@ -66,6 +66,9 @@ class Errand:
     confirm: bool = False  # waiting for "carry on" because the owner's own session was busy
     opening: str = ""
     stale_named: bool = False
+    release: str = ""  # a stage errand's release (slice 10)
+    in_place: bool = False  # works in the project's own folder, not a copy
+    tool: str = ""  # claude (the default) or codex
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Errand:
@@ -88,6 +91,9 @@ class Errand:
 class ErrandList:
     errands: list[Errand] = field(default_factory=list)
     handled: list[str] = field(default_factory=list)
+    handoffs: list[dict[str, str]] = field(default_factory=list)  # offers to start a next stage
+    seen: list[str] = field(default_factory=list)  # handoff documents already offered or present at start
+    primed: list[str] = field(default_factory=list)  # watched folders whose existing documents are marked seen
 
     @classmethod
     def parse(cls, raw: str | None) -> ErrandList:
@@ -95,10 +101,22 @@ class ErrandList:
             data = json.loads(raw or "{}")
         except ValueError:
             return cls()
-        return cls([Errand.from_dict(e) for e in data.get("errands", [])], list(data.get("handled", [])))
+        return cls(
+            [Errand.from_dict(e) for e in data.get("errands", [])], list(data.get("handled", [])),
+            list(data.get("handoffs", [])), list(data.get("seen", [])), list(data.get("primed", [])),
+        )
 
     def dump(self) -> str:
-        return json.dumps({"errands": [asdict(e) for e in self.errands], "handled": self.handled[-KEEP_HANDLED:]})
+        return json.dumps({
+            "errands": [asdict(e) for e in self.errands], "handled": self.handled[-KEEP_HANDLED:],
+            "handoffs": self.handoffs[-KEEP_HANDLED:], "seen": self.seen[-KEEP_HANDLED * 5:],
+            "primed": self.primed,
+        })
+
+    def offers(self) -> list[dict[str, str]]:
+        from abogi.handoffs import OFFERED
+
+        return [h for h in self.handoffs if h.get("state") == OFFERED]
 
     def active(self) -> list[Errand]:
         return [e for e in self.errands if e.state in ACTIVE]
@@ -239,9 +257,24 @@ class ErrandDesk:
             "pull_request": f"Pushing {errand.branch} and opening the pull request for {errand.project}.",
         }[kind]
 
+    async def start_handoff(self, release: str) -> str:
+        offers = (await self._list()).offers()
+        if release.strip():
+            offers = [h for h in offers if _same(h.get("release", ""), release) or release.lower() in h.get("release", "").lower()]
+        if not offers:
+            return "No handoff is waiting to start." if not release.strip() else f"No handoff for {release} is waiting."
+        if len(offers) > 1:
+            return "Which release? " + ", ".join(h.get("release", "") for h in offers)
+        offer = offers[0]
+        await self.request("handoff", offer.get("to", ""), handoff=offer.get("id", ""))
+        return (f"Starting the next stage of {offer.get('release')} in {offer.get('to')}. "
+                "Its thread will appear in your channel within a minute.")
+
     async def listing(self) -> str:
         book = await self._list()
         lines = [e.line() for e in book.errands if e.state != CLEARED]
+        lines += [f"- Handoff waiting for your yes: {h.get('release')} from {h.get('from')} to {h.get('to')}"
+                  for h in book.offers()]
         lines += [f"- {r['project']}: {r.get('job') or r['kind']} (asked for, not picked up yet)"
                   for r in await self._pending() if r.get("kind") == "start"]
         return "\n".join(lines) if lines else "No errands."
@@ -274,6 +307,9 @@ class ErrandDesk:
 
             return run
 
+        async def handoff(a: dict[str, Any]) -> str:
+            return await self.start_handoff(str(a.get("release", "")))
+
         async def read_back(a: dict[str, Any]) -> str:
             return await self.pull_request_read_back(str(a.get("project", "")))
 
@@ -288,6 +324,17 @@ class ErrandDesk:
                 start,
                 outward=True,
                 read_back=lambda a: f"Start an errand on {a.get('project', '')}: {a.get('job', '')}",
+                is_outward=runs_alone,
+            ),
+            Tool(
+                "start_handoff",
+                "Start the next stage from a handoff document Abogi offered (\"a new handoff is ready\"), "
+                "when the owner says yes or to start it. The stage runs as an errand in the receiving project.",
+                {"type": "object", "properties": {"release": {"type": "string", "description": ""
+                    "The release named in the offer; empty when only one is waiting."}}},
+                handoff,
+                outward=True,
+                read_back=lambda a: f"Start the next stage of {a.get('release') or 'the waiting handoff'}.",
                 is_outward=runs_alone,
             ),
             Tool(

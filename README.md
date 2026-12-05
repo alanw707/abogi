@@ -114,6 +114,12 @@ Each errand gets a thread under Abogi's channel. Questions appear there (and are
 
 Errands run in the Discord bot (it must share the Profile's store with the hosted agent: set `ABOGI_PROFILE_VAULT` in `.env`). Projects need a `Folder` in the notebook and `Machine: home` (the default). `ABOGI_ERRANDS=off` turns them off.
 
+### Handoffs between projects
+
+When one project's work ends in a handoff document for another (plans written in one project, made in another), Abogi can carry the handoff. Give the first project's notebook entry `Handoff: <folder>` (where its `HANDOFF*.md` documents appear, in the folder or a folder per release) and `Hands to: <project>`. When a new document appears, Abogi asks in your channel and through the tray whether to start the next stage; say "start it" and it starts an errand in the receiving project with the document as its first message. It never starts one unasked.
+
+On the receiving project, `Tool: codex` runs the stage in Codex (sandboxed to the folder, no network, your plan login) and `Workspace: in place` works in the project's own folder rather than a copy, for projects whose assets are not in git; such a stage commits there for you to push. The stage keeps a `STATUS.md` in the release's folder (`Stage:`, `Next gate:`, `Gate date:`, `Done:`), stops at each gate the handoff lists, and never sets a spend cap. The briefing and the board name each gate with the days left, and say when a gate's date passed with no change.
+
 ### The board
 
 A pinned message at the top of Abogi's channel, edited in place: what waits on you (steps held for "Abogi, approve" and errand questions, with links to their threads), the errands, today's alerts, and Notion tasks due today or overdue. It is edited only when something changed, at most once a minute, pings no one, and goes up only while the channel is private. If you delete it, a new one is pinned. It reads held steps from the Profile's store, so it needs the same shared store as errands. `ABOGI_BOARD=off` turns it off.

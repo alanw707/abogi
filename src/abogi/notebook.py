@@ -37,7 +37,7 @@ SECRETS = {PROJECTS: "abogi-notebook-projects", PEOPLE: "abogi-notebook-people"}
 TITLES = {PROJECTS: "# Projects", PEOPLE: "# People"}
 FIELDS = {
     PROJECTS: ["Also called", "Folder", "Machine", "Discord", "Analytics", "Repository", "Site", "Client", "Notion",
-               "Handoff", "Status"],
+               "Handoff", "Hands to", "Workspace", "Tool", "Status"],
     PEOPLE: ["Also called", "Role", "Email", "Discord", "Projects", "Notes"],
 }
 MAX_CHARS = 25_000

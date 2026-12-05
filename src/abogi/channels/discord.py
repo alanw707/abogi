@@ -353,7 +353,7 @@ def build_errands(env: Mapping[str, str], fetch: Any, channel: str, poster: Any)
     from pathlib import Path
 
     from abogi.channels.unasked import Outbox, outbox_path, quiet
-    from abogi.errand_runner import DiscordThreads, Runner, owner_activity, run_claude, run_shell
+    from abogi.errand_runner import DiscordThreads, Runner, owner_activity, run_claude, run_codex, run_shell
     from abogi.profile import build_store
 
     outbox = Outbox(outbox_path(env))
@@ -366,7 +366,7 @@ def build_errands(env: Mapping[str, str], fetch: Any, channel: str, poster: Any)
     home = Path(env.get("ABOGI_PROJECTS_DIR") or Path.home() / "projects").expanduser()
     return Runner(
         build_store(env), run_shell, run_claude, DiscordThreads(fetch, channel, poster),
-        home=home, owner_active=owner_activity, speak=speak,
+        home=home, owner_active=owner_activity, speak=speak, codex=run_codex, post=poster.deliver,
     )
 
 

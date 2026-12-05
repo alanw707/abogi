@@ -144,6 +144,11 @@ class Board:
                 logger.info("Reading held steps failed: %s", type(error).__name__)
         if self._errands is not None:
             waiting, lines = errand_lines((await self._errands.book()).errands)
+            if hasattr(self._errands, "handoff_lines"):
+                try:
+                    waiting += await self._errands.handoff_lines(now)
+                except Exception as error:  # noqa: BLE001
+                    logger.info("Reading handoffs failed: %s", type(error).__name__)
             parts.waiting += waiting
             parts.errands = lines
         if self._notion is not None:

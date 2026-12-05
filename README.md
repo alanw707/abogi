@@ -80,6 +80,12 @@ To start the tray at every sign-in, run it by hand once (for the Azure sign-in c
 
 Abogi keeps a short profile of facts and preferences (added to every turn) and a history of the steps it ran after approval, or ran alone because only you could see them, as Key Vault secrets `abogi-profile` and `abogi-history` (or under `~/.config/abogi` without a vault), never in this repository. Edit the profile with `uv run --env-file .env python -m abogi.profile show|add|edit|history`. For Abogi to save "remember that..." and its history itself, the hosted agent's identity needs `Key Vault Secrets Officer` on that vault.
 
+### Lessons (what Abogi learns from corrections)
+
+When you correct Abogi it does it your way at once. It keeps the correction as a lesson only when you say "from now on", "always", "never" or "remember that", or when you correct the same thing twice and say yes to "Should I do that every time?". Lessons are grouped by job (general, briefing, mail, calendar, research, projects, discord, github, errands) in the Key Vault secret `abogi-lessons` (or a file, like the profile). General lessons ride on every turn and briefing lessons on the briefing; the others are read when Abogi does that job. A lesson can never loosen an approval or a limit: "stop asking me to approve" is refused.
+
+Ask "what have you learned?" (or for one job) and "what do you know about me?". "Forget that" removes the last lesson or profile line Abogi saved; "forget the one about" a topic removes that one, or asks which when several match. The first briefing of each week says how many lessons were added in the last seven days. Key Vault keeps earlier versions, so a removal can be undone by hand.
+
 ### Notebook (projects and people)
 
 Abogi keeps a notebook of your projects (folder, machine, Discord channel, analytics channel, repository, site, client, Notion page, active or inactive) and the people you work with, as Key Vault secrets `abogi-notebook-projects` and `abogi-notebook-people` (or files, like the profile). It is not added to every turn: Abogi looks an entry up by any of its names, close spellings included, so "show me the entry for the shop" and "list my projects" work by voice or in Discord. When you tell it something ("the shop's site is now example.com"), it changes that field without asking, says the old and new value, and records it in the history as "ran alone"; deleting an entry waits for "Abogi, approve".

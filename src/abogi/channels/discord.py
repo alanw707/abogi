@@ -230,7 +230,18 @@ def build_unasked(
         alert_every=_seconds(env.get("ABOGI_ALERT_EVERY"), 300.0),
         hub=hub,
         notion=notion,
+        lessons=_lessons_of(history),
+        lessons_week=owner_data_folder(env) / "lessons-week.txt",
     )
+
+
+def _lessons_of(history: Any) -> Any:
+    store = getattr(history, "_store", None)
+    if store is None:
+        return None
+    from abogi.lessons import Lessons
+
+    return Lessons(store)
 
 
 def _seconds(text: str | None, default: float) -> float:

@@ -36,7 +36,7 @@ from abogi.core.loop import Tool, ToolCall, run_tool, stream_turn
 from abogi.hosting import backend
 from abogi.hosting.instructions import INSTRUCTIONS, capability, with_capabilities, with_model, with_now
 from abogi.hosting.spoken import SpokenResponse, speakable
-from abogi.profile import with_profile
+from abogi.profile import with_lessons, with_profile
 from abogi.skills import alerts as alert_skill
 from abogi.skills import research as research_skill
 
@@ -76,6 +76,12 @@ async def default_alerts_provider(now: datetime) -> list[dict[str, str]]:
     except (ImportError, AttributeError):
         return []
     return await alert_skill.collect(connectors, os.environ, now)
+
+def is_briefing(items: list[dict[str, Any]]) -> bool:
+    """True when this turn's last owner message is the scheduled briefing's marker."""
+    users = [item for item in items if item.get("role") == "user"]
+    return bool(users) and str(users[-1].get("content", "")).lstrip().startswith("(Abogi briefing)")
+
 
 _TEXT_PARTS = {"input_text", "output_text"}
 _ROLES = {"user", "assistant"}
@@ -262,6 +268,10 @@ def create_app(
         )
         if mind is not None:
             turn_instructions = with_profile(turn_instructions, await mind.profile())
+            if hasattr(mind, "lessons_context"):
+                turn_instructions = with_lessons(
+                    turn_instructions, await mind.lessons_context(briefing=is_briefing(items))
+                )
         if note:
             turn_instructions += f"\n\nAbout this turn: {note}"
         # Streamed, so Voice Live can start speaking on the first words.

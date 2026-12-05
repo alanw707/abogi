@@ -26,7 +26,7 @@ import os
 import tempfile
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -151,7 +151,11 @@ class Unasked:
         alert_every: float = 300.0,
         hub: Any = None,
         notion: Any = None,
+        lessons: Any = None,
+        lessons_week: Path | None = None,
     ) -> None:
+        self._lessons = lessons
+        self._lessons_week = lessons_week
         self._hub = hub
         self._notion = notion
         self._ask = ask
@@ -193,10 +197,33 @@ class Unasked:
                 text += "\n\n" + await self._notion.briefing_line(now)
             except Exception as error:  # noqa: BLE001 - the briefing goes out without Notion
                 logger.warning("Reading Notion for the briefing failed: %s: %s", type(error).__name__, error)
+        if self._lessons is not None:
+            try:
+                line = await self._weekly_lessons(now)
+                if line:
+                    text += f"\n\n{line}"
+            except Exception as error:  # noqa: BLE001 - the briefing goes out without it
+                logger.warning("Counting lessons failed: %s: %s", type(error).__name__, error)
         if self._held:
             text += f"\n\n{HELD_HEADING}\n" + "\n".join(f"- {alert}" for alert in self._held)
             self._held = []
         await self._deliver("briefing", text, now)
+
+    async def _weekly_lessons(self, now: datetime) -> str:
+        """The week's first briefing counts the lessons added in the last seven days."""
+        from abogi.lessons import week_start
+
+        week = week_start(now.date()).isoformat()
+        if self._lessons_week is not None and self._lessons_week.exists():
+            if self._lessons_week.read_text().strip() == week:
+                return ""
+        count = await self._lessons.added_since(now.date() - timedelta(days=7))
+        if self._lessons_week is not None:
+            self._lessons_week.parent.mkdir(parents=True, exist_ok=True)
+            self._lessons_week.write_text(week)
+        if not count:
+            return ""
+        return f"Learned this week: {count} lesson{'s' if count != 1 else ''} (ask me to read them)."
 
     async def _raise_alerts(self, now: datetime) -> None:
         try:

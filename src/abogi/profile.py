@@ -120,7 +120,24 @@ class Memory:
         except Exception as error:  # noqa: BLE001
             return f"Not saved ({_why(error)}). The owner can add it with: abogi profile add"
         self._cached = (self._clock(), updated)
+        await self._lessons().note_last("profile", f"- {fact}")
         return f"Remembered: {fact}"
+
+    # --- lessons ---------------------------------------------------------------
+
+    def _lessons(self) -> Any:
+        from abogi.lessons import Lessons
+
+        def forget_cache() -> None:
+            self._cached = None
+
+        return Lessons(self._store, on_profile_change=forget_cache)
+
+    async def lessons_context(self, briefing: bool = False) -> str:
+        try:
+            return await self._lessons().context(briefing)
+        except Exception:  # noqa: BLE001 - a turn without lessons is better than no turn
+            return ""
 
     # --- history ---------------------------------------------------------------
 
@@ -170,6 +187,7 @@ class Memory:
         return [
             *sessions.tools(self._store),
             *Notebook(self._store).tools(),
+            *self._lessons().tools(),
             Tool(
                 "remember",
                 "Save a lasting fact or preference about the owner to their profile, when they ask "
@@ -194,6 +212,12 @@ def with_profile(instructions: str, profile: str) -> str:
         f"{instructions}\n\nAbout the owner (their profile, written by them or saved at their "
         f"request; use it, do not read it out):\n{profile.strip()}"
     )
+
+
+def with_lessons(instructions: str, lessons: str) -> str:
+    if not lessons.strip():
+        return instructions
+    return f"{instructions}\n\nWhat the owner has taught you (from their corrections):\n{lessons.strip()}"
 
 
 def _why(error: Exception) -> str:

@@ -46,6 +46,7 @@ class Pending:
     call: ToolCall
     read_back: str  # the sentence the owner heard
     held_at: float
+    ttl: float | None = None  # its own time to live; None means the default
 
 
 class Approvals:
@@ -56,10 +57,11 @@ class Approvals:
         self._ttl = ttl
         self._pending: dict[str, Pending] = {}
 
-    def hold(self, key: str, call: ToolCall, read_back: str) -> None:
-        """Keep `call` as the pending step, replacing any earlier one."""
+    def hold(self, key: str, call: ToolCall, read_back: str, ttl: float | None = None) -> None:
+        """Keep `call` as the pending step, replacing any earlier one. `ttl` overrides
+        the default wait, as for a step held in an errand's thread (24 hours)."""
         self._sweep()
-        self._pending[key] = Pending(call, read_back, self._clock())
+        self._pending[key] = Pending(call, read_back, self._clock(), ttl)
 
     def take(self, key: str) -> Pending | None:
         """Remove and return the pending step, if one is waiting and not expired."""
@@ -67,6 +69,6 @@ class Approvals:
         return self._pending.pop(key, None)
 
     def _sweep(self) -> None:
-        cutoff = self._clock() - self._ttl
-        for key in [k for k, p in self._pending.items() if p.held_at < cutoff]:
+        now = self._clock()
+        for key in [k for k, p in self._pending.items() if now - p.held_at > (p.ttl or self._ttl)]:
             del self._pending[key]

@@ -49,6 +49,13 @@ def without_tag(text: str, bot_id: int) -> str:
     return re.sub(rf"<@!?{bot_id}>", " ", text).strip()
 
 
+def in_errand_thread(project: str, text: str) -> str:
+    """The owner's message in an errand's thread, marked so the agent knows the errand."""
+    from abogi.errands import thread_mark
+
+    return f"{thread_mark(project)} {text}"
+
+
 AROUND_TAG = 20  # messages read before the owner's tag in another channel
 
 
@@ -81,9 +88,12 @@ class Relay:
     def own_channel(self) -> int | None:
         return self._own_channel
 
-    def accepts(self, author_id: int, is_dm: bool, is_bot: bool, tagged: bool = False, channel_id: int = 0) -> bool:
-        """The owner: in a direct message, in Abogi's channel, or tagging the bot elsewhere."""
-        here = is_dm or tagged or (self._own_channel is not None and channel_id == self._own_channel)
+    def accepts(
+        self, author_id: int, is_dm: bool, is_bot: bool, tagged: bool = False, channel_id: int = 0, parent_id: int = 0
+    ) -> bool:
+        """The owner: in a direct message, in Abogi's channel or its threads, or tagging the bot elsewhere."""
+        own = self._own_channel is not None and self._own_channel in (channel_id, parent_id)
+        here = is_dm or tagged or own
         return here and not is_bot and author_id == self._owner_id
 
     async def answer(self, channel_id: int, text: str) -> str:
@@ -119,6 +129,7 @@ def run(
     poster: Any = None,
     zone: ZoneInfo | None = None,
     heartbeat: Any = None,
+    errands: Any = None,
     client_factory: Callable[..., Any] | None = None,
 ) -> None:
     import discord
@@ -142,6 +153,14 @@ def run(
                 logger.warning("Unasked work failed: %s: %s", type(error).__name__, error)
             await asyncio.sleep(STEP_EVERY)
 
+    async def errand_work() -> None:
+        while not client.is_closed():
+            try:
+                await errands.step(datetime.now(zone) if zone else datetime.now().astimezone())
+            except Exception as error:  # noqa: BLE001 - keep the bot up
+                logger.warning("Errand work failed: %s: %s", type(error).__name__, error)
+            await asyncio.sleep(STEP_EVERY)
+
     async def beat() -> None:
         import time
 
@@ -158,17 +177,23 @@ def run(
             tasks.add(client.loop.create_task(unasked_work()))
         if heartbeat is not None:
             tasks.add(client.loop.create_task(beat()))
+        if errands is not None:
+            tasks.add(client.loop.create_task(errand_work()))
 
     @client.event
     async def on_message(message: Any) -> None:
         is_dm = isinstance(message.channel, discord.DMChannel)
         tagged = client.user in message.mentions  # the bot itself, not @everyone or a role
-        if not relay.accepts(message.author.id, is_dm, message.author.bot, tagged, message.channel.id):
+        parent = getattr(message.channel, "parent_id", None) or 0
+        if not relay.accepts(message.author.id, is_dm, message.author.bot, tagged, message.channel.id, parent):
             return
         text = without_tag(message.content, client.user.id)
         if not text:
             return
-        if tagged and not is_dm and message.channel.id != relay.own_channel:
+        project = errands.project_for_thread(str(message.channel.id)) if errands is not None and parent else ""
+        if project:
+            text = in_errand_thread(project, text)
+        elif tagged and not is_dm and message.channel.id != relay.own_channel and parent != relay.own_channel:
             try:
                 earlier = [
                     (m.author.display_name, m.content or "")
@@ -207,7 +232,8 @@ def build_hub(env: Mapping[str, str], fetch: Any, channel_id: int) -> Any:
 
 
 def build_unasked(
-    env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int, hub: Any = None, notion: Any = None
+    env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int, hub: Any = None, notion: Any = None,
+    errands: Any = None,
 ) -> Any:
     """The bot's unasked work, from the environment."""
     from abogi.channels.unasked import FiredToday, Outbox, Unasked, outbox_path, owner_data_folder
@@ -231,6 +257,7 @@ def build_unasked(
         hub=hub,
         notion=notion,
         lessons=_lessons_of(history),
+        errands=errands,
         lessons_week=owner_data_folder(env) / "lessons-week.txt",
     )
 
@@ -281,10 +308,35 @@ def main() -> None:
     hub = build_hub(os.environ, fetch, own_channel)
     from abogi.connectors.notion import build_notion_connector
 
+    errands = build_errands(os.environ, fetch, channel, poster)
     unasked = build_unasked(
-        os.environ, relay, poster, own_channel, hub=hub, notion=build_notion_connector(os.environ)
+        os.environ, relay, poster, own_channel, hub=hub, notion=build_notion_connector(os.environ), errands=errands
     )
-    run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat)
+    run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat, errands=errands)
+
+
+def build_errands(env: Mapping[str, str], fetch: Any, channel: str, poster: Any) -> Any:
+    """The errand runner (slice 9), or None with `ABOGI_ERRANDS=off` or no channel of Abogi's own."""
+    if (env.get("ABOGI_ERRANDS") or "").strip().lower() == "off" or not channel.strip():
+        return None
+    from pathlib import Path
+
+    from abogi.channels.unasked import Outbox, outbox_path, quiet
+    from abogi.errand_runner import DiscordThreads, Runner, owner_activity, run_claude, run_shell
+    from abogi.profile import build_store
+
+    outbox = Outbox(outbox_path(env))
+
+    def speak(text: str) -> None:
+        now = datetime.now().astimezone()
+        if not quiet(now):  # a question asked at night waits for the briefing
+            outbox.append("alert", text, now)
+
+    home = Path(env.get("ABOGI_PROJECTS_DIR") or Path.home() / "projects").expanduser()
+    return Runner(
+        build_store(env), run_shell, run_claude, DiscordThreads(fetch, channel, poster),
+        home=home, owner_active=owner_activity, speak=speak,
+    )
 
 
 def build_heartbeat(env: Mapping[str, str]) -> Any:

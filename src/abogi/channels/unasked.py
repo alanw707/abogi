@@ -153,7 +153,9 @@ class Unasked:
         notion: Any = None,
         lessons: Any = None,
         lessons_week: Path | None = None,
+        errands: Any = None,
     ) -> None:
+        self._errands = errands
         self._lessons = lessons
         self._lessons_week = lessons_week
         self._hub = hub
@@ -197,6 +199,13 @@ class Unasked:
                 text += "\n\n" + await self._notion.briefing_line(now)
             except Exception as error:  # noqa: BLE001 - the briefing goes out without Notion
                 logger.warning("Reading Notion for the briefing failed: %s: %s", type(error).__name__, error)
+        if self._errands is not None:
+            try:
+                lines = await self._errands.briefing_lines(now)
+                if lines:
+                    text += "\n\n" + "\n".join(f"- {line}" for line in lines)
+            except Exception as error:  # noqa: BLE001 - the briefing goes out without it
+                logger.warning("Reading the errands failed: %s: %s", type(error).__name__, error)
         if self._lessons is not None:
             try:
                 line = await self._weekly_lessons(now)

@@ -182,12 +182,14 @@ class Memory:
             return await self.recent(int(arguments.get("limit") or 10))
 
         from abogi import sessions
+        from abogi.errands import ErrandDesk
         from abogi.notebook import Notebook
 
         return [
             *sessions.tools(self._store),
             *Notebook(self._store).tools(),
             *self._lessons().tools(),
+            *ErrandDesk(self._store).tools(),
             Tool(
                 "remember",
                 "Save a lasting fact or preference about the owner to their profile, when they ask "

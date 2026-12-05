@@ -33,6 +33,7 @@ from azure.ai.agentserver.responses import (
 
 from abogi.core.approvals import Approvals, is_approval
 from abogi.core.loop import Tool, ToolCall, run_tool, stream_turn
+from abogi.errands import is_errand_thread
 from abogi.hosting import backend
 from abogi.hosting.instructions import INSTRUCTIONS, capability, with_capabilities, with_model, with_now
 from abogi.hosting.spoken import SpokenResponse, speakable
@@ -76,6 +77,9 @@ async def default_alerts_provider(now: datetime) -> list[dict[str, str]]:
     except (ImportError, AttributeError):
         return []
     return await alert_skill.collect(connectors, os.environ, now)
+
+ERRAND_WAIT = 24 * 3600.0
+
 
 def is_briefing(items: list[dict[str, Any]]) -> bool:
     """True when this turn's last owner message is the scheduled briefing's marker."""
@@ -274,6 +278,8 @@ def create_app(
                 )
         if note:
             turn_instructions += f"\n\nAbout this turn: {note}"
+        # A step held in an errand's thread waits a day (ADR 0005's "Waiting").
+        hold_for = ERRAND_WAIT if is_errand_thread(latest_owner_text(items)) else None
         # Streamed, so Voice Live can start speaking on the first words.
         answer = stream_turn(
             client,
@@ -282,7 +288,7 @@ def create_app(
             items,
             tools,
             reasoning_effort=backend.reasoning_effort(),
-            hold=lambda call, read_back: approvals.hold(hold_key, call, read_back),
+            hold=lambda call, read_back: approvals.hold(hold_key, call, read_back, ttl=hold_for),
             hosted_tools=research_skill.hosted_tools() if hosted_tools is None else hosted_tools,
             ran_alone=_ran_alone_recorder(mind),
         )

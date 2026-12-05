@@ -40,7 +40,7 @@ A ranked list of slices that turn Abogi from a working base into the owner's dai
 
 Done 2026-12-03: every ticket is resolved or out of scope, and the destination is reached. The ranked list and the first slice are in [Rank the slices and choose the first](issues/15-rank-the-slices.md). Next: `/to-spec` for "Abogi's channel". The fog below stays as the starting point for later efforts.
 
-Built so far: slice 1, [Abogi's channel](issues/17-spec-abogis-channel.md); slice 2, [Heartbeat and cloud timer](issues/18-spec-heartbeat.md), which tells the owner by DM, at once, instead of posting in the hub after quiet hours; slice 3, [Hub reader](issues/19-spec-hub-reader.md), without the store-orders alert (the posts hold no orders); slice 4, [Notebook](issues/20-spec-notebook.md); slice 5, [Notion connector](issues/21-spec-notion.md); slice 6, [Project report by name](issues/22-spec-project-report.md); slice 7, [Lessons](issues/23-spec-lessons.md).
+Built so far: slice 1, [Abogi's channel](issues/17-spec-abogis-channel.md); slice 2, [Heartbeat and cloud timer](issues/18-spec-heartbeat.md), which tells the owner by DM, at once, instead of posting in the hub after quiet hours; slice 3, [Hub reader](issues/19-spec-hub-reader.md), without the store-orders alert (the posts hold no orders); slice 4, [Notebook](issues/20-spec-notebook.md); slice 5, [Notion connector](issues/21-spec-notion.md); slice 6, [Project report by name](issues/22-spec-project-report.md); slice 7, [Lessons](issues/23-spec-lessons.md); slice 8 decided [not to adopt Multica](issues/24-try-multica.md); slice 9, [Errands](issues/25-spec-errands.md), without the board.
 
 ## Not yet specified
 

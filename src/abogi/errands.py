@@ -1,0 +1,336 @@
+"""Errands: work Abogi does for the owner in a coding session it owns (slice 9).
+
+The hosted agent cannot reach the home machine, so the two meet in the
+Profile's store:
+
+- the agent writes **requests** (`abogi-errand-requests`): start, carry on,
+  stop, drop, and the approved pull request;
+- the Discord bot on the home machine (`abogi.errand_runner`) does the work
+  and writes the **errand list** (`abogi-errands`), with the ids of the
+  requests it has handled.
+
+Each document has one writer, except that the agent prunes requests the list
+marks handled. Starting, carrying on, stopping and dropping are the errand's
+own work, which stays on the home machine, so they run alone (ADR 0005).
+Pushing and opening a pull request is one outward step, held for approval.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import uuid
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field, fields
+from datetime import UTC, datetime
+from typing import Any
+
+from abogi.core.loop import Tool
+
+LIST = "abogi-errands"
+REQUESTS = "abogi-errand-requests"
+REQUESTED, WORKING, WAITING, STOPPED, DONE, CLEARED = "requested", "working", "waiting", "stopped", "done", "cleared"
+ACTIVE = (REQUESTED, WORKING, WAITING)
+MAX_ACTIVE = 2
+KEEP_HANDLED = 100
+THREAD_MARK = "(In the errand thread for "
+STATE_WORDS = {
+    REQUESTED: "starting",
+    WORKING: "working",
+    WAITING: "waiting on you",
+    STOPPED: "stopped",
+    DONE: "done",
+    CLEARED: "cleared",
+}
+MARKER = re.compile(r"^\s*(QUESTION|DONE):\s*", re.MULTILINE)
+
+
+@dataclass
+class Errand:
+    id: str
+    project: str
+    job: str
+    folder: str
+    repo: str = ""  # owner/name, for the pull request
+    branch: str = ""
+    copy: str = ""  # the separate working copy
+    remote: str = ""  # the real push address, used only for an approved push
+    session: str = ""
+    state: str = REQUESTED
+    thread: str = ""
+    note: str = ""  # the question, the report, or why it stopped
+    pull_request: str = ""
+    started: str = ""
+    updated: str = ""
+    confirm: bool = False  # waiting for "carry on" because the owner's own session was busy
+    opening: str = ""
+    stale_named: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Errand:
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+    def line(self) -> str:
+        text = f"- {self.project}: {self.job} ({STATE_WORDS.get(self.state, self.state)}"
+        if self.branch:
+            text += f", branch {self.branch}"
+        text += ")"
+        if self.note and self.state in (WAITING, STOPPED, DONE):
+            text += f" {self.note}"
+        if self.pull_request:
+            text += f" Pull request: {self.pull_request}"
+        return text
+
+
+@dataclass
+class ErrandList:
+    errands: list[Errand] = field(default_factory=list)
+    handled: list[str] = field(default_factory=list)
+
+    @classmethod
+    def parse(cls, raw: str | None) -> ErrandList:
+        try:
+            data = json.loads(raw or "{}")
+        except ValueError:
+            return cls()
+        return cls([Errand.from_dict(e) for e in data.get("errands", [])], list(data.get("handled", [])))
+
+    def dump(self) -> str:
+        return json.dumps({"errands": [asdict(e) for e in self.errands], "handled": self.handled[-KEEP_HANDLED:]})
+
+    def active(self) -> list[Errand]:
+        return [e for e in self.errands if e.state in ACTIVE]
+
+    def latest(self, project: str) -> Errand | None:
+        mine = [e for e in self.errands if _same(e.project, project) and e.state != CLEARED]
+        return mine[-1] if mine else None
+
+    def by_thread(self, thread: str) -> Errand | None:
+        return next((e for e in self.errands if e.thread and e.thread == thread), None)
+
+
+def _same(a: str, b: str) -> bool:
+    return re.sub(r"[^a-z0-9]", "", a.lower()) == re.sub(r"[^a-z0-9]", "", b.lower())
+
+
+def slug(text: str, limit: int = 40) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:limit].rstrip("-") or "errand"
+
+
+def outcome(text: str) -> tuple[str, str]:
+    """("QUESTION" | "DONE" | "", the text after the last marker, or the whole reply)."""
+    found = list(MARKER.finditer(text))
+    if not found:
+        return "", text.strip()
+    last = found[-1]
+    return last.group(1), text[last.end():].strip()
+
+
+def opening(job: str, entry: str, lessons: str) -> str:
+    """The first message of an errand's session (spec decision 9)."""
+    parts = [
+        f"Abogi, the owner's assistant, has started this session to do one job: {job}",
+        "Work only in this folder, on the current branch. Read, edit, run tests and commit as you go. "
+        "Do not push, open pull requests, deploy, or touch a live site, database or money: the owner "
+        "approves those separately, and pushing is blocked here.",
+        "End every reply with one of these, on its own line:\n"
+        "QUESTION: <what you need from the owner> - when you cannot go on without them.\n"
+        "DONE: <what changed, which tests ran and passed, what you could not do> - when the job is finished.",
+    ]
+    if entry.strip():
+        parts.append(f"The project's notebook entry:\n{entry.strip()}")
+    if lessons.strip() and not lessons.startswith("No lessons"):
+        parts.append(f"The owner's standing rules for errands:\n{lessons.strip()}")
+    return "\n\n".join(parts)
+
+
+def thread_mark(project: str) -> str:
+    return f"{THREAD_MARK}{project}.)"
+
+
+def is_errand_thread(text: str) -> bool:
+    return text.lstrip().startswith(THREAD_MARK)
+
+
+# --- the hosted agent's side -----------------------------------------------------------
+
+
+class ErrandDesk:
+    """The agent's tools over the store: it writes requests and reads the list."""
+
+    def __init__(self, store: Any, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._store = store
+        self._clock = clock
+
+    async def _list(self) -> ErrandList:
+        return ErrandList.parse(await asyncio.to_thread(self._store.get, LIST))
+
+    async def _requests(self) -> list[dict[str, Any]]:
+        try:
+            data = json.loads(await asyncio.to_thread(self._store.get, REQUESTS) or "[]")
+        except ValueError:
+            return []
+        return data if isinstance(data, list) else []
+
+    async def request(self, kind: str, project: str, **extra: Any) -> None:
+        handled = set((await self._list()).handled)
+        pending = [r for r in await self._requests() if r.get("id") not in handled]
+        pending.append({
+            "id": uuid.uuid4().hex, "kind": kind, "project": project,
+            "at": self._clock().isoformat(timespec="seconds"), **extra,
+        })
+        await asyncio.to_thread(self._store.set, REQUESTS, json.dumps(pending))
+
+    async def _pending(self) -> list[dict[str, Any]]:
+        handled = set((await self._list()).handled)
+        return [r for r in await self._requests() if r.get("id") not in handled]
+
+    async def _entry(self, name: str) -> Any:
+        from abogi.notebook import PROJECTS, Notebook, find
+
+        found, nearest = find(await Notebook(self._store).entries(PROJECTS), name)
+        if not found:
+            hint = f" The closest: {', '.join(nearest)}." if nearest else ""
+            raise ValueError(f"No project called {name!r} in the notebook.{hint}")
+        if len(found) > 1:
+            raise ValueError("Which one? " + ", ".join(e.name for e in found))
+        return found[0]
+
+    async def start(self, project: str, job: str) -> str:
+        job = " ".join(job.split())
+        if not job:
+            return "Say what the errand is for."
+        entry = await self._entry(project)
+        machine = entry.fields.get("Machine", "home").strip().lower()
+        if machine and machine != "home":
+            return f"{entry.name} lives on the {machine}, not the home machine; errands there come later."
+        folder = entry.fields.get("Folder", "").strip()
+        if not folder:
+            return f"The notebook has no folder for {entry.name}. Add one first."
+        book = await self._list()
+        pending = [r for r in await self._pending() if r.get("kind") == "start"]
+        busy = {e.project for e in book.active()} | {r["project"] for r in pending}
+        if any(_same(name, entry.name) for name in busy):
+            return f"{entry.name} already has an errand. Say carry on, or stop it first."
+        if len(busy) >= MAX_ACTIVE:
+            return f"Two errands are already running ({', '.join(sorted(busy))}). One must finish or stop first."
+        from abogi.lessons import Lessons
+
+        lessons = await Lessons(self._store).section("errands")
+        repo = entry.fields.get("Repository", "").strip().removeprefix("https://").removeprefix("github.com/")
+        await self.request(
+            "start", entry.name, job=job, folder=folder, repo=repo,
+            opening=opening(job, entry.render(), lessons),
+        )
+        return f"Starting an errand on {entry.name}: {job}. Its thread will appear in your channel within a minute."
+
+    async def simple(self, kind: str, project: str, text: str = "") -> str:
+        book = await self._list()
+        errand = book.latest(project) or book.latest((await self._entry(project)).name)
+        if errand is None:
+            return f"There is no errand for {project}."
+        await self.request(kind, errand.project, text=text)
+        return {
+            "carry_on": f"Passing that to the {errand.project} errand.",
+            "stop": f"Stopping the {errand.project} errand; its branch is kept.",
+            "drop": f"Dropping the {errand.project} errand and its working copy.",
+            "pull_request": f"Pushing {errand.branch} and opening the pull request for {errand.project}.",
+        }[kind]
+
+    async def listing(self) -> str:
+        book = await self._list()
+        lines = [e.line() for e in book.errands if e.state != CLEARED]
+        lines += [f"- {r['project']}: {r.get('job') or r['kind']} (asked for, not picked up yet)"
+                  for r in await self._pending() if r.get("kind") == "start"]
+        return "\n".join(lines) if lines else "No errands."
+
+    async def pull_request_read_back(self, project: str) -> str:
+        book = await self._list()
+        errand = book.latest(project)
+        if errand is None or not errand.branch:
+            return f"Push the {project} errand's branch and open a pull request (there is no such errand yet)."
+        return f"Push branch {errand.branch} and open a pull request to main in {errand.repo or errand.project}."
+
+    def tools(self) -> list[Tool]:
+        project = {"type": "string", "description": "The project's name, as the owner said it."}
+
+        def runs_alone(arguments: dict[str, Any]) -> bool:
+            return False  # the errand's own work stays on the home machine (ADR 0005)
+
+        def schema(*required: str, **extra: Any) -> dict[str, Any]:
+            return {"type": "object", "properties": {"project": project, **extra}, "required": ["project", *required]}
+
+        async def start(a: dict[str, Any]) -> str:
+            return await self.start(str(a.get("project", "")), str(a.get("job", "")))
+
+        async def listing(a: dict[str, Any]) -> str:
+            return await self.listing()
+
+        def simple(kind: str) -> Callable[[dict[str, Any]], Any]:
+            async def run(a: dict[str, Any]) -> str:
+                return await self.simple(kind, str(a.get("project", "")), str(a.get("message", "")))
+
+            return run
+
+        async def read_back(a: dict[str, Any]) -> str:
+            return await self.pull_request_read_back(str(a.get("project", "")))
+
+        return [
+            Tool(
+                "start_errand",
+                "Put a coding session to work on one job in one of the owner's projects, on the home machine, "
+                "in its own copy and branch. It works alone, asks in its own thread when it needs the owner, "
+                "and reports when done. Use it when the owner says to work on something, or when a project "
+                "report shows a clear next step and the owner agrees.",
+                schema("job", job={"type": "string", "description": "What to do, in the owner's words."}),
+                start,
+                outward=True,
+                read_back=lambda a: f"Start an errand on {a.get('project', '')}: {a.get('job', '')}",
+                is_outward=runs_alone,
+            ),
+            Tool(
+                "errands",
+                "List the errands: project, job, state (working, waiting on the owner, stopped, done), branch, "
+                "and the question or report. Use it for \"what are you working on?\".",
+                {"type": "object", "properties": {}},
+                listing,
+            ),
+            Tool(
+                "carry_on",
+                "Send the owner's answer or \"carry on\" to a project's errand, which resumes its session.",
+                schema(message={"type": "string", "description": "The owner's answer; empty for carry on."}),
+                simple("carry_on"),
+                outward=True,
+                read_back=lambda a: f"Carry on the {a.get('project', '')} errand.",
+                is_outward=runs_alone,
+            ),
+            Tool(
+                "stop_errand",
+                "Stop a project's errand at once, when the owner says to stop work on it. The branch is kept.",
+                schema(),
+                simple("stop"),
+                outward=True,
+                read_back=lambda a: f"Stop the {a.get('project', '')} errand.",
+                is_outward=runs_alone,
+            ),
+            Tool(
+                "drop_errand",
+                "Remove a finished or stopped errand's working copy, when the owner says to drop it.",
+                schema(),
+                simple("drop"),
+                outward=True,
+                read_back=lambda a: f"Drop the {a.get('project', '')} errand and its working copy.",
+                is_outward=runs_alone,
+            ),
+            Tool(
+                "open_pull_request",
+                "Push a finished errand's branch and open a pull request for the owner to review. "
+                "Needs the owner's approval.",
+                schema(),
+                simple("pull_request"),
+                outward=True,
+                read_back=read_back,
+            ),
+        ]

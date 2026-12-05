@@ -106,6 +106,14 @@ Ask how a project is going ("how's the shop?", "where does the studio stand?") a
 
 Tag Abogi in a project's channel and it also reads that channel's last 20 messages and finds the project from the channel's name in the notebook, so "carry on with this" works there. It posts only its reply.
 
+### Errands (work Abogi does on the home machine)
+
+Tell Abogi to work on something ("work on the shop: add a test for the price list") and it starts a Claude Code session of its own on the home machine. The session works in a separate copy of the project (`~/projects/.errands/`, made with `git clone --local`) on a branch `abogi/<job>`, so your own folder and any running service are never touched. It reads, edits, runs tests and commits alone; it cannot push (the copy's push address is dead and push, GitHub, network and publishing commands are denied), and it uses your Claude plan login, never an API key.
+
+Each errand gets a thread under Abogi's channel. Questions appear there (and are spoken by the tray when you are at the PC); answer in the thread or say "carry on". When it is done it reports what changed and which tests passed. "Open the pull request" pushes the branch and opens a pull request after "Abogi, approve"; in the thread that step waits a day. "Stop work on" stops at once and keeps the branch; "drop it" removes the copy. One errand per project, two at a time, 30 minutes a run; if your own session in that folder was active in the last 15 minutes, Abogi asks first. "What are you working on?" lists them, and the 07:00 briefing names any waiting on you. A merged branch's copy is removed the next day; one unmerged for two weeks is named once.
+
+Errands run in the Discord bot (it must share the Profile's store with the hosted agent: set `ABOGI_PROFILE_VAULT` in `.env`). Projects need a `Folder` in the notebook and `Machine: home` (the default). `ABOGI_ERRANDS=off` turns them off.
+
 ### Notion tasks
 
 Abogi reads your Notion task database and lists open tasks ("what's due this week?", "what am I waiting on?", "tasks tagged shop"), and adds one when you ask ("add a task to send the quote by Friday"), after "Abogi, approve". It never edits or closes a task. The morning briefing ends with one Notion line: overdue and due-today tasks and how many wait on others.

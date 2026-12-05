@@ -178,7 +178,9 @@ def build_hub(env: Mapping[str, str], fetch: Any, channel_id: int) -> Any:
     )
 
 
-def build_unasked(env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int, hub: Any = None) -> Any:
+def build_unasked(
+    env: Mapping[str, str], relay: Relay, poster: Any, channel_id: int, hub: Any = None, notion: Any = None
+) -> Any:
     """The bot's unasked work, from the environment."""
     from abogi.channels.unasked import FiredToday, Outbox, Unasked, outbox_path, owner_data_folder
 
@@ -199,6 +201,7 @@ def build_unasked(env: Mapping[str, str], relay: Relay, poster: Any, channel_id:
         times=env.get("ABOGI_BRIEFING_TIMES", ""),
         alert_every=_seconds(env.get("ABOGI_ALERT_EVERY"), 300.0),
         hub=hub,
+        notion=notion,
     )
 
 
@@ -237,7 +240,11 @@ def main() -> None:
     fetch = http_fetch(bot_token)
     poster = PrivatePoster(fetch, channel, owner)
     hub = build_hub(os.environ, fetch, own_channel)
-    unasked = build_unasked(os.environ, relay, poster, own_channel, hub=hub)
+    from abogi.connectors.notion import build_notion_connector
+
+    unasked = build_unasked(
+        os.environ, relay, poster, own_channel, hub=hub, notion=build_notion_connector(os.environ)
+    )
     run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat)
 
 

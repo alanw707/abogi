@@ -333,6 +333,7 @@ async def test_every_built_in_tool_says_what_it_does():
     from abogi.connectors.github import GitHubConnector
     from abogi.connectors.google_calendar import GoogleCalendarConnector
     from abogi.connectors.google_mail import GmailConnector
+    from abogi.connectors.notion import NotionConnector
     from abogi.profile import Memory
     from abogi.skills.research import ResearchSkill
 
@@ -344,6 +345,7 @@ async def test_every_built_in_tool_says_what_it_does():
         *await DiscordConnector(fetch, ["1"]).tools(),
         *await GoogleCalendarConnector(fetch).tools(),
         *await GmailConnector(fetch, "America/Los_Angeles").tools(),
+        *await NotionConnector(fetch).tools(),
         *Memory(store=None).tools(),
         ResearchSkill(None, "m", None).tool(),
     ]

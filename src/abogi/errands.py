@@ -69,6 +69,9 @@ class Errand:
     release: str = ""  # a stage errand's release (slice 10)
     in_place: bool = False  # works in the project's own folder, not a copy
     tool: str = ""  # claude (the default) or codex
+    hermes: str = ""  # a laptop project's Discord channel: the errand is a message to Hermes (slice 11)
+    channel_id: str = ""
+    last_post: str = ""  # the id of Abogi's latest message to Hermes; replies come after it
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Errand:
@@ -120,6 +123,10 @@ class ErrandList:
 
     def active(self) -> list[Errand]:
         return [e for e in self.errands if e.state in ACTIVE]
+
+    def sessions(self) -> list[Errand]:
+        """Active errands that are sessions on the home machine; Hermes's do not count toward the limit."""
+        return [e for e in self.active() if not e.hermes]
 
     def latest(self, project: str) -> Errand | None:
         mine = [e for e in self.errands if _same(e.project, project) and e.state != CLEARED]
@@ -222,8 +229,10 @@ class ErrandDesk:
             return "Say what the errand is for."
         entry = await self._entry(project)
         machine = entry.fields.get("Machine", "home").strip().lower()
+        if machine == "laptop":
+            return await self._start_hermes(entry, job)
         if machine and machine != "home":
-            return f"{entry.name} lives on the {machine}, not the home machine; errands there come later."
+            return f"{entry.name} lives on the {machine}; errands run on the home machine or through Hermes."
         folder = entry.fields.get("Folder", "").strip()
         if not folder:
             return f"The notebook has no folder for {entry.name}. Add one first."
@@ -232,8 +241,9 @@ class ErrandDesk:
         busy = {e.project for e in book.active()} | {r["project"] for r in pending}
         if any(_same(name, entry.name) for name in busy):
             return f"{entry.name} already has an errand. Say carry on, or stop it first."
-        if len(busy) >= MAX_ACTIVE:
-            return f"Two errands are already running ({', '.join(sorted(busy))}). One must finish or stop first."
+        sessions = {e.project for e in book.sessions()} | {r["project"] for r in pending if not r.get("hermes")}
+        if len(sessions) >= MAX_ACTIVE:
+            return f"Two errands are already running ({', '.join(sorted(sessions))}). One must finish or stop first."
         from abogi.lessons import Lessons
 
         lessons = await Lessons(self._store).section("errands")
@@ -244,6 +254,31 @@ class ErrandDesk:
         )
         return f"Starting an errand on {entry.name}: {job}. Its thread will appear in your channel within a minute."
 
+    async def _start_hermes(self, entry: Any, job: str) -> str:
+        channel = entry.fields.get("Discord", "").strip().lstrip("#")
+        if not channel:
+            return f"{entry.name} is on the laptop and its notebook entry has no Discord channel, so I can't reach Hermes for it."
+        book = await self._list()
+        pending = [r for r in await self._pending() if r.get("kind") == "start"]
+        if any(_same(name, entry.name) for name in {e.project for e in book.active()} | {r["project"] for r in pending}):
+            return f"{entry.name} already has an errand. Say carry on, or stop it first."
+        await self.request("start", entry.name, job=job, hermes=channel)
+        return f"Asking Hermes in #{channel}: {job}. I'll tell you when it replies."
+
+    async def laptop_channel(self, project: str) -> str:
+        """The Discord channel when the project's errand goes to Hermes, else empty."""
+        try:
+            book = await self._list()
+            errand = book.latest(project)
+            if errand is not None and errand.hermes:
+                return errand.hermes
+            entry = await self._entry(project)
+        except ValueError:
+            return ""
+        if entry.fields.get("Machine", "").strip().lower() != "laptop":
+            return ""
+        return entry.fields.get("Discord", "").strip().lstrip("#")
+
     async def simple(self, kind: str, project: str, text: str = "") -> str:
         book = await self._list()
         errand = book.latest(project) or book.latest((await self._entry(project)).name)
@@ -251,7 +286,8 @@ class ErrandDesk:
             return f"There is no errand for {project}."
         await self.request(kind, errand.project, text=text)
         return {
-            "carry_on": f"Passing that to the {errand.project} errand.",
+            "carry_on": (f"Posting that to Hermes in #{errand.hermes}." if errand.hermes
+                         else f"Passing that to the {errand.project} errand."),
             "stop": f"Stopping the {errand.project} errand; its branch is kept.",
             "drop": f"Dropping the {errand.project} errand and its working copy.",
             "pull_request": f"Pushing {errand.branch} and opening the pull request for {errand.project}.",
@@ -292,6 +328,22 @@ class ErrandDesk:
         def runs_alone(arguments: dict[str, Any]) -> bool:
             return False  # the errand's own work stays on the home machine (ADR 0005)
 
+        async def to_hermes(arguments: dict[str, Any]) -> bool:
+            # A laptop project's errand is a message to Hermes: it reaches another agent, so it is held.
+            return bool(await self.laptop_channel(str(arguments.get("project", ""))))
+
+        async def start_read_back(a: dict[str, Any]) -> str:
+            channel = await self.laptop_channel(str(a.get("project", "")))
+            if channel:
+                return f"Post to Hermes in #{channel}: {a.get('job', '')}"
+            return f"Start an errand on {a.get('project', '')}: {a.get('job', '')}"
+
+        async def carry_on_read_back(a: dict[str, Any]) -> str:
+            channel = await self.laptop_channel(str(a.get("project", "")))
+            if channel:
+                return f"Post to Hermes in #{channel}: {a.get('message') or 'carry on'}"
+            return f"Carry on the {a.get('project', '')} errand."
+
         def schema(*required: str, **extra: Any) -> dict[str, Any]:
             return {"type": "object", "properties": {"project": project, **extra}, "required": ["project", *required]}
 
@@ -319,12 +371,14 @@ class ErrandDesk:
                 "Put a coding session to work on one job in one of the owner's projects, on the home machine, "
                 "in its own copy and branch. It works alone, asks in its own thread when it needs the owner, "
                 "and reports when done. Use it when the owner says to work on something, or when a project "
-                "report shows a clear next step and the owner agrees.",
+                "report shows a clear next step and the owner agrees. For a project on the laptop the errand "
+                "is a message to Hermes in the project's Discord channel, posted after the owner's approval, "
+                "and Abogi reports Hermes's reply.",
                 schema("job", job={"type": "string", "description": "What to do, in the owner's words."}),
                 start,
                 outward=True,
-                read_back=lambda a: f"Start an errand on {a.get('project', '')}: {a.get('job', '')}",
-                is_outward=runs_alone,
+                read_back=start_read_back,
+                is_outward=to_hermes,
             ),
             Tool(
                 "start_handoff",
@@ -350,8 +404,8 @@ class ErrandDesk:
                 schema(message={"type": "string", "description": "The owner's answer; empty for carry on."}),
                 simple("carry_on"),
                 outward=True,
-                read_back=lambda a: f"Carry on the {a.get('project', '')} errand.",
-                is_outward=runs_alone,
+                read_back=carry_on_read_back,
+                is_outward=to_hermes,
             ),
             Tool(
                 "stop_errand",

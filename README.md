@@ -114,6 +114,10 @@ Each errand gets a thread under Abogi's channel. Questions appear there (and are
 
 Errands run in the Discord bot (it must share the Profile's store with the hosted agent: set `ABOGI_PROFILE_VAULT` in `.env`). Projects need a `Folder` in the notebook and `Machine: home` (the default). `ABOGI_ERRANDS=off` turns them off.
 
+### The board
+
+A pinned message at the top of Abogi's channel, edited in place: what waits on you (steps held for "Abogi, approve" and errand questions, with links to their threads), the errands, today's alerts, and Notion tasks due today or overdue. It is edited only when something changed, at most once a minute, pings no one, and goes up only while the channel is private. If you delete it, a new one is pinned. It reads held steps from the Profile's store, so it needs the same shared store as errands. `ABOGI_BOARD=off` turns it off.
+
 ### Notion tasks
 
 Abogi reads your Notion task database and lists open tasks ("what's due this week?", "what am I waiting on?", "tasks tagged shop"), and adds one when you ask ("add a task to send the quote by Friday"), after "Abogi, approve". It never edits or closes a task. The morning briefing ends with one Notion line: overdue and due-today tasks and how many wait on others.

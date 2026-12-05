@@ -94,6 +94,12 @@ uv run --env-file .env python -m abogi.notebook show|edit [projects|people]
 
 The draft fills the repository from `git remote`, the Discord and `ga4-` channels by the folder's name in the server of Abogi's channel (needs `ABOGI_DISCORD_TOKEN` and `ABOGI_DISCORD_CHANNEL`), and the site from the GitHub repository's website field (when `gh` is signed in); anything else is left for you. A project untouched for 90 days, or whose channel is in an archive category, is drafted inactive. Run `draft` again later: it keeps your edits, fills only missing fields, and lists proposed status changes at the top.
 
+### Project report
+
+Ask how a project is going ("how's the shop?", "where does the studio stand?") and Abogi finds it in the notebook by any of its names, saying which project it took when the name was misheard. The report gives the latest coding session for the project's folder, the last 5 messages in its Discord channel, its open Notion tasks (those tagged with any of the project's names), and an analytics line only when yesterday's post is missing or under half the 7-day average. It ends with "Next:" when one task is in progress or the last session stopped on your request, and starts nothing. By voice Abogi says two or three sentences and posts the full report in its own channel.
+
+Tag Abogi in a project's channel and it also reads that channel's last 20 messages and finds the project from the channel's name in the notebook, so "carry on with this" works there. It posts only its reply.
+
 ### Notion tasks
 
 Abogi reads your Notion task database and lists open tasks ("what's due this week?", "what am I waiting on?", "tasks tagged shop"), and adds one when you ask ("add a task to send the quote by Friday"), after "Abogi, approve". It never edits or closes a task. The morning briefing ends with one Notion line: overdue and due-today tasks and how many wait on others.

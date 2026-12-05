@@ -56,6 +56,7 @@ class Session:
     active: str  # ISO time of the last activity
     asked: str  # the owner's last request
     said: str  # the last reply
+    waiting: bool = False  # the log ends on the owner's request, with no reply after it
 
 
 def tidy(text: str, limit: int) -> str:
@@ -107,6 +108,7 @@ def read_session(path: Path) -> Session | None:
     first, records = _lines(path)
     codex = any("payload" in record for record in [first or {}, *records[:20]])
     cwd = title = asked = said = ""
+    last = ""
     if codex:
         cwd = ((first or {}).get("payload") or {}).get("cwd") or ""
     for record in records:
@@ -124,9 +126,9 @@ def read_session(path: Path) -> Session | None:
                 continue
             role, text = record.get("type"), _text((record.get("message") or {}).get("content"))
         if role == "user" and _from_owner(text):
-            asked = text
+            asked, last = text, "user"
         elif role == "assistant" and text.strip() and not text.lstrip().startswith("<"):  # not a status block
-            said = text
+            said, last = text, "assistant"
     if not asked and not said:
         return None
     active = datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(timespec="minutes")
@@ -137,6 +139,7 @@ def read_session(path: Path) -> Session | None:
         active=active,
         asked=tidy(asked, ASKED_CHARS),
         said=tidy(said, SAID_CHARS),
+        waiting=last == "user",
     )
 
 

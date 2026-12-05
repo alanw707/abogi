@@ -59,7 +59,14 @@ def default_skills_provider(client: Any, model: str) -> list[Tool]:
     poster = next((c.private_poster() for c in connectors if hasattr(c, "private_poster")), None)
     if not _skill_memory:
         _skill_memory.append(_default_memory())
-    return [research_skill.ResearchSkill(client, model, poster, _skill_memory[0]).tool()]
+    skills = [research_skill.ResearchSkill(client, model, poster, _skill_memory[0]).tool()]
+    store = getattr(_skill_memory[0], "_store", None)
+    if store is not None:
+        from abogi.skills.project_report import ProjectReport
+
+        by_name = {getattr(c, "name", ""): c for c in connectors}
+        skills.append(ProjectReport(store, by_name.get("discord"), by_name.get("notion"), poster).tool())
+    return skills
 
 
 async def default_alerts_provider(now: datetime) -> list[dict[str, str]]:

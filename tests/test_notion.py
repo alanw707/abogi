@@ -128,6 +128,7 @@ def test_fields_are_found_by_type_not_by_name():
     assert (schema.title, schema.status, schema.tags, schema.due) == ("Task", "Stage", "Labels", "When")
     assert schema.done == {"Finished"}
     assert schema.waiting == "Waiting for reply"
+    assert schema.in_progress == {"Waiting for reply"}
 
 
 def test_a_select_named_status_stands_in_for_a_status_property():

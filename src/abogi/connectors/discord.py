@@ -254,6 +254,12 @@ class DiscordConnector:
                 lines.append(f"- {names.get(parent, 'No category')}: {', '.join(members)}")
         return "\n".join(lines)
 
+    async def messages(self, channel: str, server: str = "", limit: int = 20) -> list[dict[str, Any]]:
+        """A channel's latest messages as Discord sends them, newest first."""
+        _, found = await self._channel(server, channel)
+        limit = max(1, min(int(limit), MAX_MESSAGES))
+        return await self._fetch(f"/channels/{found['id']}/messages", {"limit": limit})
+
     async def read_channel(self, channel: str, server: str = "", limit: int = 20) -> str:
         guild, found = await self._channel(server, channel)
         limit = max(1, min(int(limit), MAX_MESSAGES))

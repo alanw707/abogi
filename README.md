@@ -114,6 +114,8 @@ Each errand gets a thread under Abogi's channel. Questions appear there (and are
 
 Errands run in the Discord bot (it must share the Profile's store with the hosted agent: set `ABOGI_PROFILE_VAULT` in `.env`). Projects need a `Folder` in the notebook and `Machine: home` (the default). `ABOGI_ERRANDS=off` turns them off.
 
+A project on the laptop (`Machine: laptop` and a `Discord` channel in its entry) gets its errand through Hermes instead: Abogi reads back "Post to Hermes in #channel: ..." and posts it after "Abogi, approve", then reports Hermes's reply in your channel (waiting on you if it ends in a question, done otherwise, stopped after two hours without one). "Carry on" posts your answer the same way. Set `ABOGI_HERMES_ID` to Hermes's Discord user id so its replies can be told apart.
+
 ### Handoffs between projects
 
 When one project's work ends in a handoff document for another (plans written in one project, made in another), Abogi can carry the handoff. Give the first project's notebook entry `Handoff: <folder>` (where its `HANDOFF*.md` documents appear, in the folder or a folder per release) and `Hands to: <project>`. When a new document appears, Abogi asks in your channel and through the tray whether to start the next stage; say "start it" and it starts an errand in the receiving project with the document as its first message. It never starts one unasked.

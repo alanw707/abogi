@@ -469,3 +469,127 @@ def test_status_is_found_a_few_levels_down(tmp_path):
     (tmp_path / "a" / "b" / "r1" / "STATUS.md").write_text("Stage: x")
     assert find_status(tmp_path, "r1") == tmp_path / "a" / "b" / "r1" / "STATUS.md"
     assert find_status(tmp_path, "r9") is None
+
+
+# --- errands through Hermes (slice 11) ----------------------------------------------------
+
+from abogi.errand_runner import DiscordHermes  # noqa: E402
+from abogi.errands import WORKING  # noqa: E402
+
+
+def laptop_store():
+    store = Store()
+    store.data["abogi-notebook-projects"] = PROJECTS.replace(
+        "- Machine: laptop\n", "- Machine: laptop\n- Discord: #field-notes\n")
+    return store
+
+
+class FakeHermes:
+    def __init__(self):
+        self.posts = []
+        self.waiting = []
+
+    async def post(self, channel, text):
+        self.posts.append((channel, text))
+        return "c9", f"m{len(self.posts)}"
+
+    async def replies(self, channel_id, after):
+        out, self.waiting = self.waiting, []
+        return out
+
+
+async def test_a_laptop_errand_is_held_and_read_back_as_a_message_to_hermes():
+    store = laptop_store()
+    tools = {t.name: t for t in desk(store).tools()}
+    start = tools["start_errand"]
+    args = {"project": "field notes", "job": "update the readme"}
+    assert await start.is_outward(args) is True
+    assert await start.read_back(args) == "Post to Hermes in #field-notes: update the readme"
+    assert await start.is_outward({"project": "corner shop", "job": "x"}) is False
+    assert "Asking Hermes in #field-notes" in await start.run(args)
+    [request] = requests(store)
+    assert (request["project"], request["hermes"]) == ("Field Notes", "field-notes")
+    assert "no Discord channel" in await desk(Store()).start("field notes", "x")
+
+
+async def test_hermes_errands_post_wait_for_the_reply_and_do_not_count_toward_sessions():
+    store = laptop_store()
+    await desk(store).start("corner shop", "one")
+    await desk(store).start("mix studio", "one")
+    assert "Asking Hermes" in await desk(store).start("field notes", "update the readme")
+    hermes, spoken = FakeHermes(), []
+    claude = Claude(ClaudeResult("QUESTION: a?", "s1"), ClaudeResult("QUESTION: b?", "s2"))
+    run = Runner(store, Shell(), claude, Threads(), home=HOME, speak=spoken.append, hermes=hermes)
+    await run.step(NOW)
+    await settle(run)
+    errand = book(store).latest("Field Notes")
+    assert hermes.posts == [("field-notes", "update the readme")]
+    assert (errand.state, errand.channel_id, errand.last_post) == (WORKING, "c9", "m1")
+    assert len([e for e in book(store).errands if not e.hermes]) == 2
+
+    hermes.waiting = ["Which branch should I use?"]
+    await run.step(NOW)
+    errand = book(store).latest("Field Notes")
+    assert errand.state == WAITING and "Which branch" in errand.note and "Hermes replied" in spoken[-1]
+
+    await run._carry_on(run._book.latest("Field Notes"), "main", NOW)
+    assert hermes.posts[-1] == ("field-notes", "main")
+    hermes.waiting = ["Done: the readme is updated."]
+    await run.step(NOW)
+    assert book(store).latest("Field Notes").state == DONE
+
+    await run._pull_request(run._book.latest("Field Notes"), NOW)
+    assert any("no branch here" in p for p in run._threads.posts)
+
+
+async def test_no_reply_in_two_hours_stops_it_and_no_hermes_id_posts_nothing():
+    store = laptop_store()
+    await desk(store).start("field notes", "update the readme")
+    hermes = FakeHermes()
+    run = Runner(store, Shell(), Claude(), Threads(), home=HOME, hermes=hermes)
+    await run.step(NOW)
+    await run.step(NOW + timedelta(hours=2, minutes=1))
+    errand = book(store).latest("Field Notes")
+    assert errand.state == STOPPED and "No reply from Hermes" in errand.note
+
+    store = laptop_store()
+    await desk(store).start("field notes", "update the readme")
+    run = Runner(store, Shell(), Claude(), Threads(), home=HOME)
+    await run.step(NOW)
+    errand = book(store).latest("Field Notes")
+    assert errand.state == STOPPED and "ABOGI_HERMES_ID" in errand.note
+
+
+async def test_a_restart_leaves_a_hermes_errand_waiting_for_its_reply():
+    store = laptop_store()
+    store.data[LIST] = json.dumps({"errands": [{"id": "f-1", "project": "Field Notes", "job": "j", "folder": "",
+                                                "state": "working", "hermes": "field-notes", "channel_id": "c9",
+                                                "last_post": "m1"}], "handled": []})
+    run = Runner(store, Shell(), Claude(), Threads(), home=HOME, hermes=FakeHermes())
+    assert (await run.book()).errands[0].state == "working"
+
+
+async def test_only_hermess_own_messages_count_as_its_reply():
+    calls = []
+
+    async def fetch(path, params, *, method="GET", body=None):
+        calls.append((method, path, params, body))
+        if method == "POST":
+            return {"id": "500"}
+        return [
+            {"id": "503", "author": {"id": "77"}, "content": "second"},
+            {"id": "502", "author": {"id": "11"}, "content": "someone else"},
+            {"id": "501", "author": {"id": "77"}, "content": "first"},
+        ]
+
+    class Connector:
+        _fetch = staticmethod(fetch)
+
+        async def _channel(self, server, channel):
+            return {}, {"id": "c9", "name": channel}
+
+    hermes = DiscordHermes(Connector(), "77")
+    assert await hermes.post("field-notes", "hello") == ("c9", "500")
+    assert calls[0][3]["allowed_mentions"] == {"parse": []}
+    assert await hermes.replies("c9", "500") == ["first", "second"]
+    assert calls[1][2] == {"after": "500", "limit": 20}

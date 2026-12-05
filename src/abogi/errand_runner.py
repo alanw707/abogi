@@ -81,6 +81,14 @@ class Threads(Protocol):
     async def archive(self, thread: str) -> None: ...
 
 
+class Hermes(Protocol):
+    async def post(self, channel: str, text: str) -> tuple[str, str]: ...  # (channel id, message id)
+    async def replies(self, channel_id: str, after: str) -> list[str]: ...  # Hermes's, oldest first
+
+
+HERMES_WAIT = timedelta(hours=2)
+
+
 class Runner:
     def __init__(
         self,
@@ -95,7 +103,9 @@ class Runner:
         run_limit: float = RUN_LIMIT,
         codex: Claude | None = None,
         post: Callable[[str], Awaitable[None]] | None = None,
+        hermes: Hermes | None = None,
     ) -> None:
+        self._hermes = hermes
         self._codex = codex
         self._post = post
         self._store = store
@@ -116,7 +126,7 @@ class Runner:
     async def book(self) -> ErrandList:
         if self._book is None:
             self._book = ErrandList.parse(await asyncio.to_thread(self._store.get, LIST))
-            restarted = [e for e in self._book.errands if e.state == WORKING]
+            restarted = [e for e in self._book.errands if e.state == WORKING and not e.hermes]
             for errand in restarted:  # the session died with the old process
                 errand.state, errand.note = STOPPED, "The bot restarted during the work. Say carry on to resume."
             if restarted:
@@ -151,6 +161,10 @@ class Runner:
                 except Exception as error:  # noqa: BLE001 - one bad request must not stop the rest
                     logger.warning("Errand request %s failed: %s: %s", request.get("kind"), type(error).__name__, error)
                 await self._save()
+            try:
+                await self._hear_hermes(now)
+            except Exception as error:  # noqa: BLE001 - tried again next step
+                logger.warning("Reading Hermes's replies failed: %s: %s", type(error).__name__, error)
             try:
                 await self._watch(now)
             except Exception as error:  # noqa: BLE001 - the errands still run
@@ -191,11 +205,18 @@ class Runner:
             project=project, job=job, folder=os.path.expanduser(str(request.get("folder", ""))),
             repo=str(request.get("repo", "")), opening=str(request.get("opening", "")),
             release=str(request.get("release", "")), in_place=bool(request.get("in_place")),
-            tool=str(request.get("tool", "")),
+            tool=str(request.get("tool", "")), hermes=str(request.get("hermes", "")),
             started=now.isoformat(timespec="minutes"), updated=now.isoformat(timespec="minutes"),
         )
         active = book.active()
-        if any(_same(e.project, project) for e in active) or len(active) >= MAX_ACTIVE:
+        if errand.hermes:
+            if any(_same(e.project, project) for e in active):
+                logger.info("Errand on %s refused: one a project.", project)
+                return
+            book.errands.append(errand)
+            await self._ask_hermes(errand, job, now)
+            return
+        if any(_same(e.project, project) for e in active) or len(book.sessions()) >= MAX_ACTIVE:
             logger.info("Errand on %s refused: limits.", project)
             return
         book.errands.append(errand)
@@ -301,7 +322,7 @@ class Runner:
 
     async def _say(self, errand: Errand, text: str) -> None:
         try:
-            if errand.thread:
+            if errand.thread or errand.hermes:  # a Hermes errand has no thread: it posts in your channel
                 await self._threads.post(errand.thread, text)
         except Exception as error:  # noqa: BLE001 - the list still has it
             logger.warning("Posting in the errand thread failed: %s: %s", type(error).__name__, error)
@@ -309,6 +330,9 @@ class Runner:
     # --- the owner's words ---------------------------------------------------------
 
     async def _carry_on(self, errand: Errand, text: str, now: datetime) -> None:
+        if errand.hermes:
+            await self._ask_hermes(errand, text or "Carry on.", now)
+            return
         if errand.state == WORKING:
             await self._say(errand, "Still working; I will pass that on when it next stops.")
             return
@@ -335,6 +359,9 @@ class Runner:
         await self._archive(errand)
 
     async def _pull_request(self, errand: Errand, now: datetime) -> None:
+        if errand.hermes:
+            await self._say(errand, f"Hermes did the {errand.project} errand on the laptop; there is no branch here.")
+            return
         if errand.in_place:
             await self._say(errand, f"This stage works in {errand.folder} itself; its commits are on your branch "
                             f"{errand.branch} there, for you to push.")
@@ -358,6 +385,38 @@ class Runner:
         errand.state = DONE
         await self._save()
         await self._say(errand, f"Pull request opened: {errand.pull_request}")
+
+    # --- Hermes, for projects on the laptop (slice 11) -----------------------------
+
+    async def _ask_hermes(self, errand: Errand, text: str, now: datetime) -> None:
+        """Post the approved message in the project's channel; Hermes's reply is read on later steps."""
+        if self._hermes is None:
+            await self._finish(errand, STOPPED, "Set ABOGI_HERMES_ID (Hermes's Discord user id) so I can "
+                               "tell its reply from other messages. Nothing was posted.", now)
+            return
+        try:
+            errand.channel_id, errand.last_post = await self._hermes.post(errand.hermes, text)
+        except Exception as error:  # noqa: BLE001 - reported, not retried
+            await self._finish(errand, STOPPED, f"Posting to #{errand.hermes} failed ({type(error).__name__}: "
+                               f"{error}).", now)
+            return
+        errand.state, errand.note, errand.updated = WORKING, "", now.isoformat(timespec="minutes")
+        await self._save()
+        await self._say(errand, f"Asked Hermes in #{errand.hermes}: {text}")
+
+    async def _hear_hermes(self, now: datetime) -> None:
+        assert self._book is not None
+        if self._hermes is None:
+            return
+        for errand in [e for e in self._book.errands if e.hermes and e.state == WORKING and e.channel_id]:
+            replies = await self._hermes.replies(errand.channel_id, errand.last_post)
+            if replies:
+                reply = "\n\n".join(replies).strip()
+                asks = reply.rstrip().endswith("?")
+                await self._finish(errand, WAITING if asks else DONE, f"Hermes replied: {reply[:1500]}", now)
+                self._speak(f"Hermes replied about {errand.project}: {reply[:300]}")
+            elif errand.updated and now - datetime.fromisoformat(errand.updated) >= HERMES_WAIT:
+                await self._finish(errand, STOPPED, "No reply from Hermes in two hours. Say carry on to ask again.", now)
 
     # --- handoffs (slice 10) ------------------------------------------------------
 
@@ -594,6 +653,27 @@ def codex_result(out: str, err: str, code: int, session: str = "") -> ClaudeResu
     if code and not error:
         error = err.strip()[:300] or f"exit {code}"
     return ClaudeResult(text, session, error[:300])
+
+
+class DiscordHermes:
+    """Hermes in a project's channel: Abogi's post, and replies told apart by Hermes's own user id."""
+
+    def __init__(self, connector: Any, hermes_id: str) -> None:
+        self._connector = connector
+        self._hermes_id = hermes_id
+
+    async def post(self, channel: str, text: str) -> tuple[str, str]:
+        _, found = await self._connector._channel("", channel)
+        made = await self._connector._fetch(
+            f"/channels/{found['id']}/messages", {}, method="POST",
+            body={"content": text[:2000], "allowed_mentions": {"parse": []}},  # no one is tagged
+        )
+        return str(found["id"]), str(made["id"])
+
+    async def replies(self, channel_id: str, after: str) -> list[str]:
+        messages = await self._connector._fetch(f"/channels/{channel_id}/messages", {"after": after, "limit": 20})
+        mine = [m for m in messages if str((m.get("author") or {}).get("id")) == self._hermes_id]
+        return [str(m.get("content") or "") for m in sorted(mine, key=lambda m: int(m["id"]))]
 
 
 class DiscordThreads:

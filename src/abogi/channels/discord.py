@@ -367,7 +367,20 @@ def build_errands(env: Mapping[str, str], fetch: Any, channel: str, poster: Any)
     return Runner(
         build_store(env), run_shell, run_claude, DiscordThreads(fetch, channel, poster),
         home=home, owner_active=owner_activity, speak=speak, codex=run_codex, post=poster.deliver,
+        hermes=build_hermes(env),
     )
+
+
+def build_hermes(env: Mapping[str, str]) -> Any:
+    """Hermes in project channels (slice 11): needs its Discord user id and the Discord servers."""
+    hermes_id = (env.get("ABOGI_HERMES_ID") or "").strip()
+    if not hermes_id.isdigit():
+        return None
+    from abogi.connectors.discord import build_discord_connector
+    from abogi.errand_runner import DiscordHermes
+
+    connector = build_discord_connector(env)
+    return DiscordHermes(connector, hermes_id) if connector is not None else None
 
 
 def build_heartbeat(env: Mapping[str, str]) -> Any:

@@ -94,7 +94,10 @@ def find(entries: list[Entry], name: str) -> tuple[list[Entry], list[str]]:
     wanted = _plain(name)
     if not wanted:
         return [], []
-    exact = [e for e in entries if wanted in (_plain(n) for n in e.names())]
+    exact = [
+        e for e in entries
+        if wanted in (_plain(n) for n in e.names()) or wanted == _plain(e.fields.get("Discord", ""))
+    ]
     if exact:
         return exact, []
     scored = []

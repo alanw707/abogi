@@ -108,6 +108,7 @@ class Schema:
     tags: str = ""
     tag_names: frozenset[str] = frozenset()
     due: str = ""
+    in_progress: frozenset[str] = frozenset()  # status values that mean in progress
 
 
 def schema_from(properties: Mapping[str, Any]) -> Schema:
@@ -143,7 +144,23 @@ def schema_from(properties: Mapping[str, Any]) -> Schema:
     tag_names = frozenset(
         o.get("name", "") for o in (properties[tags].get("multi_select", {}).get("options", []) if tags else [])
     )
-    return Schema(title, status, kind, done, waiting, tags, tag_names, first("date"))
+    in_progress = _in_group(properties[status], kind, "in progress") if status else frozenset()
+    return Schema(title, status, kind, done, waiting, tags, tag_names, first("date"), in_progress)
+
+
+def _in_group(prop: Mapping[str, Any], kind: str, group: str) -> frozenset[str]:
+    """Status values in the named group, or select values with that name."""
+    spec = prop.get(kind, {})
+    options = spec.get("options", [])
+    if kind == "select":
+        return frozenset(o["name"] for o in options if o.get("name", "").strip().lower() == group)
+    ids = {o.get("id"): o.get("name", "") for o in options}
+    return frozenset(
+        ids.get(option_id, "")
+        for g in spec.get("groups", [])
+        if str(g.get("name", "")).strip().lower() == group
+        for option_id in g.get("option_ids", [])
+    )
 
 
 @dataclass(frozen=True)

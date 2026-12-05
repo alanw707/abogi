@@ -15,10 +15,11 @@ from __future__ import annotations
 import asyncio
 import importlib
 import inspect
+import json
 import logging
 import os
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -265,6 +266,7 @@ def create_app(
         tools = await tools_provider() + skills_provider(client, model_name) + (mind.tools() if mind else [])
         hold_key, last_key = approval_keys(context, request)
         note = await settle_pending(approvals, last_key, items, tools, mind)
+        publish_held(approvals, mind)
         now = datetime.now(ZoneInfo(backend.owner_time_zone()))
         turn_instructions = with_now(
             with_model(with_capabilities(instructions, [capability(tool.name, tool.description) for tool in tools]), model_name),
@@ -288,13 +290,47 @@ def create_app(
             items,
             tools,
             reasoning_effort=backend.reasoning_effort(),
-            hold=lambda call, read_back: approvals.hold(hold_key, call, read_back, ttl=hold_for),
+            hold=lambda call, read_back: (
+                approvals.hold(hold_key, call, read_back, ttl=hold_for), publish_held(approvals, mind)
+            ),
             hosted_tools=research_skill.hosted_tools() if hosted_tools is None else hosted_tools,
             ran_alone=_ran_alone_recorder(mind),
         )
         return SpokenResponse(context, request, text=speakable(answer))
 
     return app
+
+
+_writes: set[asyncio.Task[None]] = set()  # kept so a write is not collected mid-way
+
+
+def publish_held(approvals: Approvals, memory: Any) -> None:
+    """Write the steps waiting for \"Abogi, approve\" to the store, for the board.
+
+    The bot pins the board but cannot see this process's memory; the store is
+    what both reach. Written in the background: a failure only leaves the
+    board a turn behind.
+    """
+    store = getattr(memory, "_store", None)
+    if store is None:
+        return
+    from abogi.channels.board import HELD
+
+    now = datetime.now(ZoneInfo(backend.owner_time_zone()))
+    held = [
+        {"read_back": read_back, "expires": (now + timedelta(seconds=left)).isoformat(timespec="seconds")}
+        for read_back, left in approvals.listing()
+    ]
+
+    async def write() -> None:
+        try:
+            await asyncio.to_thread(store.set, HELD, json.dumps({"held": held}))
+        except Exception as error:  # noqa: BLE001
+            logger.info("Writing held steps failed: %s", type(error).__name__)
+
+    task = asyncio.get_running_loop().create_task(write())
+    _writes.add(task)
+    task.add_done_callback(_writes.discard)
 
 
 def _ran_alone_recorder(memory: Any) -> Callable[[str, str], Awaitable[None]]:

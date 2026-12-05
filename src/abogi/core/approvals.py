@@ -68,6 +68,12 @@ class Approvals:
         self._sweep()
         return self._pending.pop(key, None)
 
+    def listing(self) -> list[tuple[str, float]]:
+        """Each step still waiting: its read-back and the seconds it has left."""
+        self._sweep()
+        now = self._clock()
+        return [(p.read_back, (p.ttl or self._ttl) - (now - p.held_at)) for p in self._pending.values()]
+
     def _sweep(self) -> None:
         now = self._clock()
         for key in [k for k, p in self._pending.items() if now - p.held_at > (p.ttl or self._ttl)]:

@@ -130,6 +130,7 @@ def run(
     zone: ZoneInfo | None = None,
     heartbeat: Any = None,
     errands: Any = None,
+    board: Any = None,
     client_factory: Callable[..., Any] | None = None,
 ) -> None:
     import discord
@@ -161,6 +162,14 @@ def run(
                 logger.warning("Errand work failed: %s: %s", type(error).__name__, error)
             await asyncio.sleep(STEP_EVERY)
 
+    async def board_work() -> None:
+        while not client.is_closed():
+            try:
+                await board.step(datetime.now(zone) if zone else datetime.now().astimezone())
+            except Exception as error:  # noqa: BLE001 - keep the bot up
+                logger.warning("Updating the board failed: %s: %s", type(error).__name__, error)
+            await asyncio.sleep(STEP_EVERY)
+
     async def beat() -> None:
         import time
 
@@ -179,6 +188,8 @@ def run(
             tasks.add(client.loop.create_task(beat()))
         if errands is not None:
             tasks.add(client.loop.create_task(errand_work()))
+        if board is not None:
+            tasks.add(client.loop.create_task(board_work()))
 
     @client.event
     async def on_message(message: Any) -> None:
@@ -309,10 +320,30 @@ def main() -> None:
     from abogi.connectors.notion import build_notion_connector
 
     errands = build_errands(os.environ, fetch, channel, poster)
-    unasked = build_unasked(
-        os.environ, relay, poster, own_channel, hub=hub, notion=build_notion_connector(os.environ), errands=errands
+    notion = build_notion_connector(os.environ)
+    unasked = build_unasked(os.environ, relay, poster, own_channel, hub=hub, notion=notion, errands=errands)
+    board = build_board(os.environ, fetch, channel, poster, errands=errands, notion=notion)
+    run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat, errands=errands, board=board)
+
+
+def build_board(env: Mapping[str, str], fetch: Any, channel: str, poster: Any, *, errands: Any, notion: Any) -> Any:
+    """The pinned board, or None with `ABOGI_BOARD=off`."""
+    if (env.get("ABOGI_BOARD") or "").strip().lower() == "off" or not channel.strip():
+        return None
+    from abogi.channels.board import Board, alerts_on
+    from abogi.channels.unasked import Outbox, outbox_path, owner_data_folder
+    from abogi.profile import build_store
+
+    try:
+        store = build_store(env)
+    except Exception as error:  # noqa: BLE001 - the board goes up without held steps
+        logger.warning("The board cannot read held steps: %s: %s", type(error).__name__, error)
+        store = None
+    outbox = Outbox(outbox_path(env))
+    return Board(
+        fetch, channel, poster, owner_data_folder(env) / "board.json",
+        store=store, errands=errands, notion=notion, alerts_today=lambda now: alerts_on(outbox.read(), now),
     )
-    run(token, relay, unasked=unasked, poster=poster, zone=zone, heartbeat=heartbeat, errands=errands)
 
 
 def build_errands(env: Mapping[str, str], fetch: Any, channel: str, poster: Any) -> Any:

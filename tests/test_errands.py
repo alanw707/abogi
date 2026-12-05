@@ -367,3 +367,105 @@ def test_a_step_held_in_an_errand_thread_waits_a_day():
     now[0] = 3600.0
     assert approvals.take("main") is None
     assert approvals.take("thread").read_back == "Push it."
+
+
+# --- handoffs (slice 10) ----------------------------------------------------------------
+
+from datetime import date  # noqa: E402
+
+from abogi.errand_runner import codex_result  # noqa: E402
+from abogi.handoffs import Status, find_status, gate_line, parse_status, release_of  # noqa: E402
+
+
+def test_status_lines_are_read_and_gates_are_dated():
+    status = parse_status("# Release\n- Stage: preproduction\nNext gate: approve the visuals\n"
+                          "Gate date: 2026-12-20\nDone: no\n")
+    assert status == Status("preproduction", "approve the visuals", date(2026, 12, 20), False)
+    assert parse_status("nothing here") is None
+    today = date(2026, 12, 5)
+    assert gate_line("r1", status, today) == "r1: approve the visuals, 15 days before 2026-12-20."
+    assert "may have failed" in gate_line("r1", status, date(2026, 12, 21))
+    assert "can't tell" in gate_line("r1", None, today)
+    assert gate_line("r1", parse_status("Stage: out\nNext gate: none\nDone: yes"), today) == ""
+
+
+def test_codex_events_give_the_thread_the_last_message_and_failures():
+    out = "\n".join([
+        json.dumps({"type": "thread.started", "thread_id": "th-1"}),
+        json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "first"}}),
+        json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "QUESTION: Which cap?"}}),
+        "not json",
+    ])
+    assert codex_result(out, "", 0) == ClaudeResult("QUESTION: Which cap?", "th-1", "")
+    failed = codex_result(json.dumps({"type": "turn.failed", "error": {"message": "usage limit"}}), "", 1, "th-0")
+    assert (failed.session, failed.error) == ("th-0", "usage limit")
+
+
+def handoff_store(tmp_path):
+    plans, studio = tmp_path / "plans", tmp_path / "studio"
+    (plans / "release-1").mkdir(parents=True)
+    (plans / "release-1" / "HANDOFF.md").write_text("old")
+    (studio / "releases" / "release-2").mkdir(parents=True)
+    store = Store()
+    store.data["abogi-notebook-projects"] = (
+        f"# Projects\n\n## Planner\n- Folder: {plans}\n- Handoff: {plans}\n- Hands to: Studio\n\n"
+        f"## Studio\n- Folder: {studio}\n- Workspace: in place\n- Tool: codex\n"
+    )
+    return store, plans, studio
+
+
+async def test_a_new_handoff_is_offered_once_and_starts_a_stage_in_place_on_yes(tmp_path):
+    store, plans, studio = handoff_store(tmp_path)
+    spoken, posted = [], []
+
+    async def post(text):
+        posted.append(text)
+
+    codex = Claude(ClaudeResult("Rendering in the background.\nQUESTION: Approve the visuals in v.png?", "th-1"))
+    claude = Claude()
+    shell = Shell()
+    run = Runner(store, shell, claude, Threads(), home=HOME, speak=spoken.append, codex=codex, post=post)
+    await run.step(NOW)
+    assert spoken == [] and book(store).offers() == []  # present at start: not news
+
+    (plans / "release-2").mkdir()
+    (plans / "release-2" / "HANDOFF-video.md").write_text("Approved: tracks. Needs the owner first: visuals.")
+    await run.step(NOW)
+    await run.step(NOW)
+    [offer] = book(store).offers()
+    assert (offer["release"], offer["from"], offer["to"]) == ("release-2", "Planner", "Studio")
+    assert len(spoken) == 1 and "release-2" in spoken[0] and posted == spoken
+    assert "Handoff ready: release-2" in (await run.handoff_lines(NOW))[0]
+    assert "Handoff waiting for your yes: release-2" in await desk(store).listing()
+
+    tools = {t.name: t for t in desk(store).tools()}
+    assert tools["start_handoff"].is_outward({}) is False  # the owner's yes is the approval
+    assert "release-2 in Studio" in await tools["start_handoff"].run({"release": "release 2"})
+    await run.step(NOW)
+    await settle(run)
+    [errand] = book(store).errands
+    assert (errand.project, errand.release, errand.in_place, errand.tool) == ("Studio", "release-2", True, "codex")
+    assert errand.copy == str(studio) and errand.state == WAITING and errand.session == "th-1"
+    assert not any(c[:2] == ["git", "clone"] for c in shell.calls) and claude.calls == []
+    prompt, cwd, _, _ = codex.calls[0]
+    assert cwd == str(studio) and "Needs the owner first: visuals." in prompt and "STATUS.md" in prompt
+    assert book(store).offers() == []
+
+    (studio / "releases" / "release-2" / "STATUS.md").write_text("Stage: preproduction\nNext gate: approve visuals\n"
+                                                                 "Gate date: 2026-12-08\nDone: no\n")
+    assert "release-2: approve visuals, 3 days before 2026-12-08." in await run.briefing_lines(NOW)
+    await run._pull_request(errand, NOW)
+    assert "for you to push" in run._threads.posts[-1]
+
+
+def test_releases_are_named_by_their_folder():
+    watched = Path("/w")
+    assert release_of(Path("/w/r1/HANDOFF.md"), watched) == "r1"
+    assert release_of(Path("/w/HANDOFF-r2.md"), watched) == "HANDOFF-r2"
+
+
+def test_status_is_found_a_few_levels_down(tmp_path):
+    (tmp_path / "a" / "b" / "r1").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "r1" / "STATUS.md").write_text("Stage: x")
+    assert find_status(tmp_path, "r1") == tmp_path / "a" / "b" / "r1" / "STATUS.md"
+    assert find_status(tmp_path, "r9") is None

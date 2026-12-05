@@ -93,7 +93,11 @@ class Runner:
         owner_active: Callable[[str], datetime | None] = lambda folder: None,
         speak: Callable[[str], None] = lambda text: None,
         run_limit: float = RUN_LIMIT,
+        codex: Claude | None = None,
+        post: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
+        self._codex = codex
+        self._post = post
         self._store = store
         self._shell = shell
         self._claude = claude
@@ -147,6 +151,10 @@ class Runner:
                 except Exception as error:  # noqa: BLE001 - one bad request must not stop the rest
                     logger.warning("Errand request %s failed: %s: %s", request.get("kind"), type(error).__name__, error)
                 await self._save()
+            try:
+                await self._watch(now)
+            except Exception as error:  # noqa: BLE001 - the errands still run
+                logger.warning("Watching for handoffs failed: %s: %s", type(error).__name__, error)
             if self._cleaned != now.date():
                 self._cleaned = now.date()
                 await self._clean_up(now)
@@ -155,6 +163,9 @@ class Runner:
         kind, project = request.get("kind"), str(request.get("project", ""))
         if kind == "start":
             await self._start(request, now)
+            return
+        if kind == "handoff":
+            await self._start_stage(str(request.get("handoff", "")), now)
             return
         errand = self._book.latest(project) if self._book else None
         if errand is None:
@@ -179,6 +190,8 @@ class Runner:
             id=f"{slug(project, 30)}-{sum(1 for e in book.errands if _same(e.project, project)) + 1}",
             project=project, job=job, folder=os.path.expanduser(str(request.get("folder", ""))),
             repo=str(request.get("repo", "")), opening=str(request.get("opening", "")),
+            release=str(request.get("release", "")), in_place=bool(request.get("in_place")),
+            tool=str(request.get("tool", "")),
             started=now.isoformat(timespec="minutes"), updated=now.isoformat(timespec="minutes"),
         )
         active = book.active()
@@ -203,6 +216,12 @@ class Runner:
 
     async def _launch(self, errand: Errand, now: datetime) -> None:
         errand.confirm = False
+        if errand.in_place and not errand.copy:
+            # The project's real folder (its assets are not in git): no copy, no branch of Abogi's, no push address
+            # to change. Pushing is still refused: deny rules for Claude, the sandbox's closed network for Codex.
+            errand.copy = errand.folder
+            _, branch = await self._shell(["git", "-C", errand.folder, "branch", "--show-current"])
+            errand.branch = branch.strip()
         if not errand.copy:
             errand.branch = f"abogi/{slug(errand.job)}"
             copy = self._home / ".errands" / errand.id
@@ -222,7 +241,8 @@ class Runner:
                 if code != 0:
                     await self._finish(errand, STOPPED, f"Could not prepare the copy: {out.strip()[:200]}", now)
                     return
-        await self._say(errand, f"Starting on: {errand.job}\nWorking copy {errand.copy}, branch {errand.branch}.")
+        where = "In its own folder" if errand.in_place else "Working copy"
+        await self._say(errand, f"Starting on: {errand.job}\n{where} {errand.copy}, branch {errand.branch}.")
         self._run(errand, errand.opening or errand.job, now)
 
     # --- running -----------------------------------------------------------------
@@ -233,7 +253,13 @@ class Runner:
 
     async def _session(self, errand: Errand, prompt: str) -> None:
         try:
-            result = await self._claude(prompt, errand.copy, errand.session, self._run_limit)
+            tool = self._claude
+            if errand.tool == "codex":
+                if self._codex is None:
+                    await self._ended(errand, STOPPED, "This project's errands use Codex, which is not set up here.")
+                    return
+                tool = self._codex
+            result = await tool(prompt, errand.copy, errand.session, self._run_limit)
         except TimeoutError:
             await self._ended(errand, STOPPED, "It worked for 30 minutes and stopped. Say carry on to continue.")
             return
@@ -242,8 +268,11 @@ class Runner:
         except Exception as error:  # noqa: BLE001 - reported once, not retried
             await self._ended(errand, STOPPED, f"The session failed ({type(error).__name__}: {error}).")
             return
-        if result.session:
+        if result.session and result.session != errand.session:
             errand.session = result.session
+            if errand.tool == "codex":  # only one of you should talk to it at a time
+                await self._say(errand, f"To open this session yourself: cd {errand.copy} && "
+                                f"codex resume {errand.session}")
         if result.error:
             await self._ended(errand, STOPPED, f"The session failed: {result.error[:300]}")
             return
@@ -251,6 +280,8 @@ class Runner:
         if kind == "QUESTION":
             await self._ended(errand, WAITING, body)
             self._speak(f"The {errand.project} errand asks: {body}")
+        elif kind == "DONE" and errand.in_place:
+            await self._ended(errand, DONE, body)
         elif kind == "DONE":
             await self._ended(errand, DONE, body + f"\n\nSay \"open the pull request\" to push {errand.branch} "
                               "and open it, after your approval.")
@@ -304,6 +335,10 @@ class Runner:
         await self._archive(errand)
 
     async def _pull_request(self, errand: Errand, now: datetime) -> None:
+        if errand.in_place:
+            await self._say(errand, f"This stage works in {errand.folder} itself; its commits are on your branch "
+                            f"{errand.branch} there, for you to push.")
+            return
         if errand.state not in (DONE, STOPPED) or not errand.copy or not errand.remote:
             await self._say(errand, "There is nothing to push yet.")
             return
@@ -323,6 +358,108 @@ class Runner:
         errand.state = DONE
         await self._save()
         await self._say(errand, f"Pull request opened: {errand.pull_request}")
+
+    # --- handoffs (slice 10) ------------------------------------------------------
+
+    async def _projects(self) -> list[Any]:
+        from abogi.notebook import PROJECTS, Notebook
+
+        return await Notebook(self._store).entries(PROJECTS)
+
+    async def _watch(self, now: datetime) -> None:
+        """Offer each new handoff document once; those present when watching starts are only marked seen."""
+        from abogi.handoffs import OFFERED, find_handoffs, release_of
+
+        book = self._book
+        assert book is not None
+        changed = False
+        for entry in await self._projects():
+            watched, to = entry.fields.get("Handoff", "").strip(), entry.fields.get("Hands to", "").strip()
+            if not watched or not to:
+                continue
+            folder = Path(os.path.expanduser(watched))
+            found = await asyncio.to_thread(find_handoffs, folder)
+            fresh = [p for p in found if str(p) not in book.seen]
+            book.seen += [str(p) for p in fresh]
+            changed = changed or bool(fresh)
+            if str(folder) not in book.primed:
+                book.primed.append(str(folder))
+                changed = True
+                continue  # documents already there when watching began are not news
+            for path in fresh:
+                release = release_of(path, folder)
+                offer = {"id": slug(f"{release}-{len(book.handoffs) + 1}", 60), "release": release,
+                         "from": entry.name, "to": to, "path": str(path), "state": OFFERED,
+                         "at": now.isoformat(timespec="minutes")}
+                book.handoffs.append(offer)
+                text = (f"A new handoff from {entry.name} is ready: {release}. Start the next stage in {to}? "
+                        "Say start it, or leave it.")
+                await self._announce(text)
+        if changed:
+            await self._save()
+
+    async def _announce(self, text: str) -> None:
+        self._speak(text)
+        try:
+            if self._post is not None:
+                await self._post(text)
+        except Exception as error:  # noqa: BLE001 - the board and the list still show it
+            logger.warning("Posting a handoff offer failed: %s: %s", type(error).__name__, error)
+
+    async def _start_stage(self, handoff: str, now: datetime) -> None:
+        from abogi.handoffs import OFFERED, STARTED, stage_opening
+        from abogi.lessons import Lessons
+        from abogi.notebook import find
+
+        book = self._book
+        assert book is not None
+        offer = next((h for h in book.handoffs if h.get("id") == handoff and h.get("state") == OFFERED), None)
+        if offer is None:
+            logger.info("Handoff %s is not waiting; request ignored.", handoff)
+            return
+        found, _ = find(await self._projects(), offer["to"])
+        entry = found[0] if len(found) == 1 else None
+        folder = entry.fields.get("Folder", "").strip() if entry else ""
+        machine = entry.fields.get("Machine", "home").strip().lower() if entry else ""
+        if entry is None or not folder or machine not in ("", "home"):
+            await self._announce(f"I cannot start {offer['release']}: {offer['to']} needs one notebook entry "
+                                 "with a Folder on the home machine.")
+            return
+        try:
+            text = await asyncio.to_thread(Path(offer["path"]).read_text, encoding="utf-8")
+        except OSError as error:
+            await self._announce(f"I cannot read the handoff for {offer['release']} ({type(error).__name__}).")
+            return
+        lessons = await Lessons(self._store).section("errands")
+        repo = entry.fields.get("Repository", "").strip().removeprefix("https://").removeprefix("github.com/")
+        offer["state"] = STARTED
+        await self._start({
+            "project": entry.name, "job": f"{offer['release']}: the stage in the handoff", "folder": folder,
+            "repo": repo, "release": offer["release"],
+            "in_place": entry.fields.get("Workspace", "").strip().lower() == "in place",
+            "tool": entry.fields.get("Tool", "").strip().lower(),
+            "opening": stage_opening(offer["release"], offer["path"], text, entry.render(), lessons),
+        }, now)
+        if not any(e.release == offer["release"] and e.state != CLEARED for e in book.errands):
+            offer["state"] = OFFERED  # refused by the limits: it stays on offer
+            await self._announce(f"{entry.name} already has an errand, or two are running; "
+                                 f"{offer['release']} waits until one finishes.")
+
+    async def handoff_lines(self, now: datetime) -> list[str]:
+        """Offers waiting for the owner's yes, and each stage's next gate from its STATUS.md."""
+        from abogi.handoffs import find_status, gate_line, parse_status
+
+        book = await self.book()
+        lines = [f"Handoff ready: {h['release']} from {h['from']} to {h['to']} (say start it)" for h in book.offers()]
+        for errand in [e for e in book.errands if e.release and e.state != CLEARED]:
+            path = await asyncio.to_thread(find_status, Path(errand.folder), errand.release)
+            status = None
+            if path is not None:
+                status = parse_status(await asyncio.to_thread(path.read_text, encoding="utf-8"))
+            line = gate_line(errand.release, status, now.date())
+            if line:
+                lines.append(line)
+        return lines
 
     # --- clean-up ----------------------------------------------------------------
 
@@ -373,7 +510,11 @@ class Runner:
                              "say drop it or open the pull request.")
             if stale:
                 await self._save()
-            return lines
+        try:
+            lines += await self.handoff_lines(now)
+        except Exception as error:  # noqa: BLE001 - the briefing goes out without them
+            logger.warning("Reading release status failed: %s: %s", type(error).__name__, error)
+        return lines
 
 
 # --- the real seams ------------------------------------------------------------------
@@ -412,6 +553,47 @@ async def run_claude(prompt: str, cwd: str, session: str, timeout: float) -> Cla
     if data.get("is_error") or process.returncode:
         error = str(data.get("result") or err.decode(errors="replace"))[:300] or f"exit {process.returncode}"
     return ClaudeResult(str(data.get("result") or ""), str(data.get("session_id") or ""), error)
+
+
+async def run_codex(prompt: str, cwd: str, session: str, timeout: float) -> ClaudeResult:
+    """One turn of `codex exec`: its sandbox may write only in the folder and has no network, so it cannot
+    push; no API key is passed, so it uses the plan login."""
+    args = ["codex", "exec"]
+    if session:
+        args += ["resume", session]
+    args += ["--json", "--skip-git-repo-check", "-c", "sandbox_mode=\"workspace-write\"",
+             "-c", "approval_policy=\"never\"", prompt]
+    env = {k: v for k, v in os.environ.items() if k not in (*SECRET_KEYS, "OPENAI_API_KEY", "CODEX_API_KEY")}
+    process = await asyncio.create_subprocess_exec(
+        *args, cwd=cwd, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        out, err = await asyncio.wait_for(process.communicate(), timeout)
+    except (TimeoutError, asyncio.CancelledError):
+        process.kill()
+        await process.wait()
+        raise
+    return codex_result(out.decode(errors="replace"), err.decode(errors="replace"), process.returncode or 0, session)
+
+
+def codex_result(out: str, err: str, code: int, session: str = "") -> ClaudeResult:
+    """Read `codex exec --json` events: the thread id, the last agent message, and any failure."""
+    text, error = "", ""
+    for line in out.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        kind = event.get("type", "")
+        if kind == "thread.started":
+            session = str(event.get("thread_id") or session)
+        elif kind == "item.completed" and (event.get("item") or {}).get("type") == "agent_message":
+            text = str(event["item"].get("text") or "")
+        elif kind in ("turn.failed", "error"):
+            error = str((event.get("error") or {}).get("message") or event.get("message") or kind)
+    if code and not error:
+        error = err.strip()[:300] or f"exit {code}"
+    return ClaudeResult(text, session, error[:300])
 
 
 class DiscordThreads:

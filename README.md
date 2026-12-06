@@ -114,7 +114,7 @@ Each errand gets a thread under Abogi's channel. Questions appear there (and are
 
 Errands run in the Discord bot (it must share the Profile's store with the hosted agent: set `ABOGI_PROFILE_VAULT` in `.env`). Projects need a `Folder` in the notebook and `Machine: home` (the default). `ABOGI_ERRANDS=off` turns them off.
 
-A project on the laptop (`Machine: laptop` and a `Discord` channel in its entry) gets its errand through Hermes instead: Abogi reads back "Post to Hermes in #channel: ..." and posts it after "Abogi, approve", then reports Hermes's reply in your channel (waiting on you if it ends in a question, done otherwise, stopped after two hours without one). "Carry on" posts your answer the same way. Set `ABOGI_HERMES_ID` to Hermes's Discord user id so its replies can be told apart.
+A project on the laptop (`Machine: laptop` and a `Discord` channel in its entry) gets its errand through Hermes instead: Abogi reads back "Post to Hermes in #channel: ..." and posts it after "Abogi, approve", then reports Hermes's reply in your channel (waiting on you if it ends in a question, done otherwise, stopped after two hours without one). "Carry on" posts your answer the same way. Set `ABOGI_HERMES_ID` to Hermes's Discord user id so its replies can be told apart. For a project on both machines, name the machine for one errand ("on the laptop, update the readme"): the laptop goes to Hermes in the project's `Discord` channel, held for "Abogi, approve" like any Hermes errand, and "home" runs it here; the notebook's `Machine` stays the default.
 
 ### Handoffs between projects
 

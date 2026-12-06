@@ -512,6 +512,27 @@ async def test_a_laptop_errand_is_held_and_read_back_as_a_message_to_hermes():
     assert "no Discord channel" in await desk(Store()).start("field notes", "x")
 
 
+
+async def test_the_owner_can_send_one_errand_to_the_other_machine():
+    store = laptop_store()
+    store.data["abogi-notebook-projects"] = store.data["abogi-notebook-projects"].replace(
+        "- Machine: home\n", "- Machine: home\n- Discord: #corner-shop\n")
+    start = {t.name: t for t in desk(store).tools()}["start_errand"]
+    there = {"project": "corner shop", "job": "try the new theme", "machine": "laptop"}
+    assert await start.is_outward(there) is True  # a message to Hermes is always held
+    assert await start.read_back(there) == "Post to Hermes in #corner-shop: try the new theme"
+    assert "Asking Hermes in #corner-shop" in await start.run(there)
+    here = {"project": "field notes", "job": "fix the index", "machine": "home"}
+    assert await start.is_outward(here) is False
+    assert await start.read_back(here) == "Start an errand on field notes: fix the index"
+    assert "Starting an errand on Field Notes" in await start.run(here)
+    first, second = requests(store)
+    assert (first["project"], first["hermes"]) == ("Corner Shop", "corner-shop")
+    assert (second["project"], second.get("hermes", ""), second["folder"]) == ("Field Notes", "", "~/projects/field-notes")
+    nowhere = {"project": "mix studio", "job": "x", "machine": "laptop"}
+    assert "no Discord channel" in await start.run(nowhere)
+    assert len(requests(store)) == 2
+
 async def test_hermes_errands_post_wait_for_the_reply_and_do_not_count_toward_sessions():
     store = laptop_store()
     await desk(store).start("corner shop", "one")

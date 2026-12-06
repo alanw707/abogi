@@ -223,12 +223,13 @@ class ErrandDesk:
             raise ValueError("Which one? " + ", ".join(e.name for e in found))
         return found[0]
 
-    async def start(self, project: str, job: str) -> str:
+    async def start(self, project: str, job: str, machine: str = "") -> str:
+        """`machine` ("home" or "laptop") is the owner's word for this one errand; the notebook's Machine otherwise."""
         job = " ".join(job.split())
         if not job:
             return "Say what the errand is for."
         entry = await self._entry(project)
-        machine = entry.fields.get("Machine", "home").strip().lower()
+        machine = (machine.strip() or entry.fields.get("Machine", "home")).strip().lower()
         if machine == "laptop":
             return await self._start_hermes(entry, job)
         if machine and machine != "home":
@@ -265,17 +266,21 @@ class ErrandDesk:
         await self.request("start", entry.name, job=job, hermes=channel)
         return f"Asking Hermes in #{channel}: {job}. I'll tell you when it replies."
 
-    async def laptop_channel(self, project: str) -> str:
-        """The Discord channel when the project's errand goes to Hermes, else empty."""
+    async def laptop_channel(self, project: str, machine: str = "") -> str:
+        """The Discord channel when the project's errand goes to Hermes, else empty.
+
+        A `machine` the owner named for a new errand decides; without one, the
+        project's latest errand does, then the notebook's Machine."""
+        machine = machine.strip().lower()
         try:
-            book = await self._list()
-            errand = book.latest(project)
-            if errand is not None and errand.hermes:
-                return errand.hermes
+            if not machine:
+                errand = (await self._list()).latest(project)
+                if errand is not None and errand.hermes:
+                    return errand.hermes
             entry = await self._entry(project)
         except ValueError:
             return ""
-        if entry.fields.get("Machine", "").strip().lower() != "laptop":
+        if (machine or entry.fields.get("Machine", "").strip().lower()) != "laptop":
             return ""
         return entry.fields.get("Discord", "").strip().lstrip("#")
 
@@ -329,11 +334,12 @@ class ErrandDesk:
             return False  # the errand's own work stays on the home machine (ADR 0005)
 
         async def to_hermes(arguments: dict[str, Any]) -> bool:
-            # A laptop project's errand is a message to Hermes: it reaches another agent, so it is held.
-            return bool(await self.laptop_channel(str(arguments.get("project", ""))))
+            # An errand on the laptop is a message to Hermes: it reaches another agent, so it is held,
+            # whether the notebook puts the project there or the owner named the laptop for this one.
+            return bool(await self.laptop_channel(str(arguments.get("project", "")), str(arguments.get("machine", ""))))
 
         async def start_read_back(a: dict[str, Any]) -> str:
-            channel = await self.laptop_channel(str(a.get("project", "")))
+            channel = await self.laptop_channel(str(a.get("project", "")), str(a.get("machine", "")))
             if channel:
                 return f"Post to Hermes in #{channel}: {a.get('job', '')}"
             return f"Start an errand on {a.get('project', '')}: {a.get('job', '')}"
@@ -348,7 +354,7 @@ class ErrandDesk:
             return {"type": "object", "properties": {"project": project, **extra}, "required": ["project", *required]}
 
         async def start(a: dict[str, Any]) -> str:
-            return await self.start(str(a.get("project", "")), str(a.get("job", "")))
+            return await self.start(str(a.get("project", "")), str(a.get("job", "")), str(a.get("machine", "")))
 
         async def listing(a: dict[str, Any]) -> str:
             return await self.listing()
@@ -373,8 +379,15 @@ class ErrandDesk:
                 "and reports when done. Use it when the owner says to work on something, or when a project "
                 "report shows a clear next step and the owner agrees. For a project on the laptop the errand "
                 "is a message to Hermes in the project's Discord channel, posted after the owner's approval, "
-                "and Abogi reports Hermes's reply.",
-                schema("job", job={"type": "string", "description": "What to do, in the owner's words."}),
+                "and Abogi reports Hermes's reply. The owner can name the machine for one errand (\"do it on "
+                "the laptop\"): the laptop sends it to Hermes in the project's channel, home runs it here.",
+                schema(
+                    "job",
+                    job={"type": "string", "description": "What to do, in the owner's words."},
+                    machine={"type": "string", "enum": ["home", "laptop"], "description":
+                             "Only when the owner names where this errand runs; otherwise leave it out and "
+                             "the notebook's Machine decides."},
+                ),
                 start,
                 outward=True,
                 read_back=start_read_back,

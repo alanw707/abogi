@@ -33,7 +33,7 @@ One-time owner setup: `scripts/owner-setup.sh` walks through the Google OAuth cl
 | Setting | Meaning |
 |---|---|
 | `ABOGI_PROJECT_ENDPOINT`, `FOUNDRY_PROJECT_ENDPOINT` | Foundry project endpoint |
-| `AZURE_AI_MODEL_DEPLOYMENT_NAME` | Model deployment, such as `gpt-5-mini` |
+| `AZURE_AI_MODEL_DEPLOYMENT_NAME` | Model deployment, such as `gpt-5-mini`; a deployment named `claude-...` (such as `claude-sonnet-5-5`) is called through Claude's Messages API on the same Foundry resource |
 | `ABOGI_BACKEND` | `hosted` (Foundry model) or `local` (with `ABOGI_MODEL_BASE_URL`) |
 | `ABOGI_REASONING_EFFORT` | `minimal`, `low` (default), `medium`, `high` or `default` |
 | `ABOGI_TIMEZONE` | Owner's IANA time zone, such as `America/Los_Angeles` |

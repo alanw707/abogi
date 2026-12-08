@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.18.0",
     "azure-ai-agentserver-responses>=2.4",
     "azure-ai-projects>=2.10",
     "azure-identity>=1.27.0",

@@ -4,13 +4,13 @@ The bot on the home machine is the one process that raises things nobody
 asked for ("Where unasked work runs"). `Unasked.step(now)` runs every 30
 seconds:
 
-- **Briefings** at each time in `ABOGI_BRIEFING_TIMES` (07:00 when empty),
-  once a day each and only within 30 minutes of the time. Which times have
+- **Briefings** at each time in `ABOGI_BRIEFING_TIMES` (07:00 when empty,
+  none when `off`), once a day each and only within 30 minutes of the time. Which times have
   fired today is saved next to the outbox, so a restart does not repeat one.
   The briefing is asked of the hosted agent in Abogi's channel's
   conversation, so a reply under it continues the same conversation.
-- **Alerts** every `ABOGI_ALERT_EVERY` seconds, from the code-only alert
-  check, each said once. Between 22:00 and 07:00 (quiet hours) a new alert
+- **Alerts** every `ABOGI_ALERT_EVERY` seconds (none when 0), from the
+  code-only alert check, each said once. Between 22:00 and 07:00 (quiet hours) a new alert
   is held and listed at the end of the next briefing, by code.
 - Each briefing and alert is posted where only the owner can read it
   (`PrivatePoster`: Abogi's channel while private, else their direct
@@ -166,7 +166,10 @@ class Unasked:
         self._history = history
         self._outbox = outbox
         self._fired = fired
-        self._briefings = Briefings(parse_times(times) or parse_times(DEFAULT_TIMES), done=fired.load())
+        off = (times or "").strip().lower() == "off"
+        self._briefings = Briefings(
+            [] if off else parse_times(times) or parse_times(DEFAULT_TIMES), done=fired.load()
+        )
         self._alerts = AlertQueue()
         self._alert_every = alert_every
         self._last_check: datetime | None = None

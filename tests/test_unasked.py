@@ -128,6 +128,12 @@ async def test_set_times_replace_the_default(tmp_path):
     assert len(world.asked) == 2
 
 
+async def test_briefings_set_off_never_come(tmp_path):
+    world = World(tmp_path, times="off")
+    await run(world.bot, at(6, 50), 20)
+    assert world.asked == [] and world.posts() == []
+
+
 async def test_a_restart_does_not_repeat_todays_briefing(tmp_path):
     world = World(tmp_path)
     await run(world.bot, at(7), 2)
